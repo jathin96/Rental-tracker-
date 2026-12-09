@@ -231,6 +231,7 @@ export function StoreProvider({ children }) {
               outDate: action.payload.outDate || jc.gateEntry?.outDate || '',
               exitQuantity: action.payload.exitQuantity ?? jc.gateEntry?.exitQuantity ?? '',
               rentalDays: action.payload.rentalDays ?? jc.gateEntry?.rentalDays ?? 0,
+              items: action.payload.items || jc.gateEntry?.items || [],
             } : jc.gateEntry,
             preClose: {
               outTime: action.payload.outTime || nowIso(),
@@ -239,6 +240,7 @@ export function StoreProvider({ children }) {
               outDate: action.payload.outDate || '',
               exitQuantity: action.payload.exitQuantity ?? '',
               rentalDays: action.payload.rentalDays ?? '',
+              items: action.payload.items || [],
               submittedAt: nowIso(),
             },
             audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Security', action: 'PRE_CLOSE_SUBMITTED', note: 'Pre-close submitted' }],

@@ -119,16 +119,23 @@ export default function App() {
 
   // Scaffolding
   const [scafForm, setScafForm] = useState({
-    itemDescription: 'Wooden Pole',
     inDate: new Date().toISOString().slice(0,10),
-    entryQuantity: '',
+    items: [
+      { name: 'Wooden Pole', entryQuantity: '' },
+      { name: 'Platform', entryQuantity: '' },
+      { name: 'X Frame Set', entryQuantity: '' },
+    ],
     vendorName: '',
     vendorPhone: '',
   })
   const [scafPhoto, setScafPhoto] = useState(null)
   const [scafExitForm, setScafExitForm] = useState({
     outDate: new Date().toISOString().slice(0,10),
-    exitQuantity: '',
+    items: [
+      { name: 'Wooden Pole', exitQuantity: '' },
+      { name: 'Platform', exitQuantity: '' },
+      { name: 'X Frame Set', exitQuantity: '' },
+    ],
   })
 
   const activeJC = useMemo(() => state.jobCards.find((j) => j.id === activeId) || null, [state.jobCards, activeId])
@@ -145,9 +152,18 @@ export default function App() {
       setBillEditPhoto(null)
     }
     if (activeJC?.category === 'scaffolding') {
+      const baseItems = (activeJC.gateEntry?.items && activeJC.gateEntry.items.length > 0)
+        ? activeJC.gateEntry.items
+        : [
+            { name: activeJC.gateEntry?.itemDescription || 'Wooden Pole', entryQuantity: activeJC.gateEntry?.entryQuantity ?? 0, exitQuantity: activeJC.gateEntry?.exitQuantity ?? '' },
+          ]
       setScafExitForm({
         outDate: activeJC.gateEntry?.outDate || new Date().toISOString().slice(0,10),
-        exitQuantity: activeJC.gateEntry?.exitQuantity ?? '',
+        items: baseItems.map((it) => ({
+          name: it.name,
+          entryQuantity: it.entryQuantity ?? 0,
+          exitQuantity: it.exitQuantity ?? '',
+        })),
       })
       setExitPhoto(null)
     }
@@ -179,9 +195,9 @@ export default function App() {
   function canCreateScaffolding() {
     if (role !== 'Security' && role !== 'Admin' && role !== 'Sharath') return false
     const s = scafForm
-    if (!s.itemDescription) return false
     if (!s.inDate) return false
-    if (s.entryQuantity === '' || Number(s.entryQuantity) <= 0) return false
+    const hasAnyQty = (s.items || []).some((it) => it.entryQuantity !== '' && Number(it.entryQuantity) > 0)
+    if (!hasAnyQty) return false
     if (!s.vendorName.trim()) return false
     if (!s.vendorPhone.trim()) return false
     if (!/^[0-9]{10}$/.test(s.vendorPhone.trim())) return false
@@ -191,17 +207,24 @@ export default function App() {
 
   function submitScaffoldingEntry() {
     if (!canCreateScaffolding()) {
-      alert('Please fill all mandatory scaffolding entry fields: Item Description, In Date, Entry Quantity, Vendor Name, Vendor Phone (10 digits) and Entry Photo.')
+      alert('Please fill all mandatory scaffolding entry fields: In Date, at least one item Entry Quantity, Vendor Name, Vendor Phone (10 digits) and Entry Photo.')
       return
     }
+    const items = (scafForm.items || []).map((it) => ({
+      name: it.name,
+      entryQuantity: it.entryQuantity === '' ? 0 : Number(it.entryQuantity),
+      exitQuantity: 0,
+    }))
+    const summary = items.filter(i => i.entryQuantity > 0).map(i => `${i.name} (${i.entryQuantity})`).join(', ')
     dispatch({
       type: 'CREATE_SCAFFOLDING_ENTRY',
       byRole: role,
       payload: {
         inTime: scafForm.inDate ? new Date(scafForm.inDate).toISOString() : new Date().toISOString(),
-        itemDescription: scafForm.itemDescription,
+        itemDescription: summary || 'Scaffolding Items',
         inDate: scafForm.inDate,
-        entryQuantity: Number(scafForm.entryQuantity),
+        items,
+        entryQuantity: items.reduce((s, i) => s + (Number(i.entryQuantity) || 0), 0),
         exitQuantity: '',
         outDate: '',
         rentalDays: 0,
@@ -211,13 +234,13 @@ export default function App() {
         location: '-',
         notes: '',
         entryPhoto: scafPhoto,
-        vehicleNumber: scafForm.itemDescription,
+        vehicleNumber: summary || 'Scaffolding Items',
         vehicleType: 'Scaffolding',
         driverName: '-',
         driverPhone: scafForm.vendorPhone.trim(),
       },
     })
-    setScafForm({ itemDescription: 'Wooden Pole', inDate: new Date().toISOString().slice(0,10), entryQuantity: '', vendorName: '', vendorPhone: '' })
+    setScafForm({ inDate: new Date().toISOString().slice(0,10), items: [ { name: 'Wooden Pole', entryQuantity: '' }, { name: 'Platform', entryQuantity: '' }, { name: 'X Frame Set', entryQuantity: '' } ], vendorName: '', vendorPhone: '' })
     setScafPhoto(null)
     setView('scaffolding')
   }
@@ -282,7 +305,11 @@ export default function App() {
     if (jc.status !== 'APPROVED_FOR_WORK') return false
     if (jc.category === 'scaffolding') {
       if (!scafExitForm.outDate) return false
-      if (scafExitForm.exitQuantity === '' || Number(scafExitForm.exitQuantity) <= 0) return false
+      const items = scafExitForm.items || []
+      const hasAny = items.some((it) => it.exitQuantity !== '' && Number(it.exitQuantity) >= 0)
+      // require at least one exit qty entered (can be 0, but must be provided) and at least one > 0 overall? keep simple: at least one > 0
+      const hasPositive = items.some((it) => it.exitQuantity !== '' && Number(it.exitQuantity) > 0)
+      if (!hasPositive) return false
       if (!exitPhoto) return false
       return true
     }
@@ -312,6 +339,12 @@ export default function App() {
     }
     if (jc.category === 'scaffolding') {
       const rentalDays = calcRentalDays(jc.gateEntry?.inDate, scafExitForm.outDate)
+      const items = (scafExitForm.items || []).map((it) => ({
+        name: it.name,
+        entryQuantity: Number(it.entryQuantity ?? 0),
+        exitQuantity: it.exitQuantity === '' ? 0 : Number(it.exitQuantity),
+      }))
+      const totalExit = items.reduce((s, i) => s + (Number(i.exitQuantity) || 0), 0)
       dispatch({
         type: 'PRE_CLOSE',
         id: jc.id,
@@ -321,12 +354,12 @@ export default function App() {
           exitPhoto,
           workDetails: '',
           outDate: scafExitForm.outDate,
-          exitQuantity: Number(scafExitForm.exitQuantity),
+          exitQuantity: totalExit,
           rentalDays,
+          items,
         },
       })
       setExitPhoto(null)
-      setScafExitForm({ outDate: new Date().toISOString().slice(0,10), exitQuantity: '' })
       return
     }
     dispatch({
@@ -648,11 +681,14 @@ export default function App() {
                       <StatusPill status={jc.status} />
                     </div>
                     <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500">
-                      <span>IN Qty: {jc.gateEntry?.entryQuantity ?? '-'}</span>
-                      <span>OUT Qty: {jc.gateEntry?.exitQuantity ?? '-'}</span>
                       <span>In Date: {jc.gateEntry?.inDate || '-'}</span>
                       <span>Out Date: {jc.gateEntry?.outDate || '-'}</span>
                       <span className="font-medium text-slate-700">Rental Days: {calcRentalDays(jc.gateEntry?.inDate, jc.gateEntry?.outDate)}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {(jc.gateEntry?.items?.length ? jc.gateEntry.items : [{ name: jc.gateEntry?.itemDescription, entryQuantity: jc.gateEntry?.entryQuantity, exitQuantity: jc.gateEntry?.exitQuantity }]).filter(it => (Number(it.entryQuantity) || 0) > 0 || (Number(it.exitQuantity) || 0) > 0 || !jc.gateEntry?.items?.length).map((it, idx) => (
+                        <span key={idx} className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800 ring-1 ring-amber-200">{it.name}: IN {it.entryQuantity ?? 0} / OUT {it.exitQuantity ?? 0}</span>
+                      ))}
                     </div>
                   </button>
                 ))}
@@ -670,16 +706,8 @@ export default function App() {
             <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
               <div className="rounded-3xl border border-white/80 bg-white/80 p-6 shadow-card">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Item Description">
-                    <Select value={scafForm.itemDescription} onChange={(e) => setScafForm({ ...scafForm, itemDescription: e.target.value })}>
-                      {(scaffoldingItems || ['Wooden Pole','Platform','X Frame Set']).map((it) => <option key={it} value={it}>{it}</option>)}
-                    </Select>
-                  </Field>
                   <Field label="In Date">
                     <Input type="date" value={scafForm.inDate} onChange={(e) => setScafForm({ ...scafForm, inDate: e.target.value })} />
-                  </Field>
-                  <Field label="Entry Quantity">
-                    <Input type="number" min="1" value={scafForm.entryQuantity} onChange={(e) => setScafForm({ ...scafForm, entryQuantity: e.target.value })} placeholder="0" />
                   </Field>
                   <Field label="Vendor Name">
                     <Input value={scafForm.vendorName} onChange={(e) => setScafForm({ ...scafForm, vendorName: e.target.value })} placeholder="Vendor name" />
@@ -687,6 +715,22 @@ export default function App() {
                   <Field label="Vendor Phone Number">
                     <Input value={scafForm.vendorPhone} onChange={(e) => setScafForm({ ...scafForm, vendorPhone: e.target.value.replace(/[^0-9]/g, '').slice(0, 10) })} placeholder="10-digit number" />
                   </Field>
+                  <div className="sm:col-span-2">
+                    <p className="text-sm font-medium text-slate-800 mb-2">Item Quantities (Entry)</p>
+                    <div className="grid gap-3">
+                      {(scafForm.items || []).map((it, idx) => (
+                        <div key={it.name} className="grid grid-cols-[1fr_140px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                          <span className="text-sm text-slate-800">{it.name}</span>
+                          <Input type="number" min="0" value={it.entryQuantity} onChange={(e) => {
+                            const next = [...scafForm.items]
+                            next[idx] = { ...next[idx], entryQuantity: e.target.value }
+                            setScafForm({ ...scafForm, items: next })
+                          }} placeholder="Qty" />
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-xs text-slate-500">Enter quantity for one or more items in the same job card.</p>
+                  </div>
                 </div>
               </div>
               <div className="flex flex-col gap-4">
@@ -901,15 +945,26 @@ export default function App() {
                     <p className="font-medium text-slate-900">{activeJC.category === 'scaffolding' ? 'Scaffolding Entry Details' : 'Gate Entry Details'}</p>
                   </div>
                   {activeJC.category === 'scaffolding' ? (
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                      <div><p className="text-xs text-slate-500">Item Description</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.itemDescription}</p></div>
-                      <div><p className="text-xs text-slate-500">In Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.inDate || '-'}</p></div>
-                      <div><p className="text-xs text-slate-500">Entry Quantity</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.entryQuantity ?? '-'}</p></div>
-                      <div><p className="text-xs text-slate-500">Exit Quantity</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.exitQuantity ?? '-'}</p></div>
-                      <div><p className="text-xs text-slate-500">Out Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.outDate || '-'}</p></div>
-                      <div><p className="text-xs text-slate-500">Rental Days (Auto)</p><p className="text-sm font-medium text-slate-900">{calcRentalDays(activeJC.gateEntry?.inDate, activeJC.gateEntry?.outDate)}</p></div>
-                      <div><p className="text-xs text-slate-500">Vendor Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
-                      <div><p className="text-xs text-slate-500">Vendor Phone Number</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorPhone || activeJC.gateEntry?.driverPhone || '-'}</p></div>
+                    <div className="mt-4 flex flex-col gap-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div><p className="text-xs text-slate-500">In Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.inDate || '-'}</p></div>
+                        <div><p className="text-xs text-slate-500">Out Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.outDate || '-'}</p></div>
+                        <div><p className="text-xs text-slate-500">Rental Days (Auto)</p><p className="text-sm font-medium text-slate-900">{calcRentalDays(activeJC.gateEntry?.inDate, activeJC.gateEntry?.outDate)}</p></div>
+                        <div><p className="text-xs text-slate-500">Vendor Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
+                        <div><p className="text-xs text-slate-500">Vendor Phone Number</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorPhone || activeJC.gateEntry?.driverPhone || '-'}</p></div>
+                      </div>
+                      <div className="mt-2">
+                        <p className="text-xs text-slate-500 mb-2">Items</p>
+                        <div className="grid gap-2">
+                          {(activeJC.gateEntry?.items?.length ? activeJC.gateEntry.items : [{ name: activeJC.gateEntry?.itemDescription, entryQuantity: activeJC.gateEntry?.entryQuantity, exitQuantity: activeJC.gateEntry?.exitQuantity }]).map((it, idx) => (
+                            <div key={idx} className="grid grid-cols-[1fr_100px_100px] gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+                              <span className="font-medium text-slate-800">{it.name}</span>
+                              <span className="text-slate-600">IN: {it.entryQuantity ?? 0}</span>
+                              <span className="text-slate-600">OUT: {it.exitQuantity ?? 0}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   ) : (
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -968,12 +1023,25 @@ export default function App() {
                           <Field label="Out Date">
                             <Input type="date" value={scafExitForm.outDate} onChange={(e) => setScafExitForm({ ...scafExitForm, outDate: e.target.value })} />
                           </Field>
-                          <Field label="Exit Quantity">
-                            <Input type="number" min="0" value={scafExitForm.exitQuantity} onChange={(e) => setScafExitForm({ ...scafExitForm, exitQuantity: e.target.value })} placeholder="0" />
+                          <Field label="Rental Days (Auto)">
+                            <Input value={String(calcRentalDays(activeJC.gateEntry?.inDate, scafExitForm.outDate))} readOnly />
                           </Field>
                         </div>
-                        <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                          Rental Days (Auto): <span className="font-semibold">{calcRentalDays(activeJC.gateEntry?.inDate, scafExitForm.outDate)}</span>
+                        <div>
+                          <p className="text-sm font-medium text-slate-800 mb-2">Item Quantities (Exit)</p>
+                          <div className="grid gap-3">
+                            {(scafExitForm.items || []).map((it, idx) => (
+                              <div key={it.name} className="grid grid-cols-[1fr_120px_120px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                                <span className="text-sm text-slate-800">{it.name}</span>
+                                <span className="text-xs text-slate-500">IN: {it.entryQuantity ?? 0}</span>
+                                <Input type="number" min="0" value={it.exitQuantity} onChange={(e) => {
+                                  const next = [...scafExitForm.items]
+                                  next[idx] = { ...next[idx], exitQuantity: e.target.value }
+                                  setScafExitForm({ ...scafExitForm, items: next })
+                                }} placeholder="Exit Qty" />
+                              </div>
+                            ))}
+                          </div>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
                           <div className="flex items-center gap-2">
