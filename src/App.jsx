@@ -127,6 +127,8 @@ export default function App() {
     ],
     vendorName: '',
     vendorPhone: '',
+    requesterName: '',
+    location: '',
   })
   const [scafPhoto, setScafPhoto] = useState(null)
   const [scafExitForm, setScafExitForm] = useState({
@@ -201,13 +203,15 @@ export default function App() {
     if (!s.vendorName.trim()) return false
     if (!s.vendorPhone.trim()) return false
     if (!/^[0-9]{10}$/.test(s.vendorPhone.trim())) return false
+    if (!s.requesterName.trim()) return false
+    if (!s.location.trim()) return false
     if (!scafPhoto) return false
     return true
   }
 
   function submitScaffoldingEntry() {
     if (!canCreateScaffolding()) {
-      alert('Please fill all mandatory scaffolding entry fields: In Date, at least one item Entry Quantity, Vendor Name, Vendor Phone (10 digits) and Entry Photo.')
+      alert('Please fill all mandatory scaffolding entry fields: In Date, at least one item Entry Quantity, Vendor Name, Vendor Phone (10 digits), Requester Name, Location and Entry Photo.')
       return
     }
     const items = (scafForm.items || []).map((it) => ({
@@ -230,8 +234,8 @@ export default function App() {
         rentalDays: 0,
         vendorName: scafForm.vendorName.trim(),
         vendorPhone: scafForm.vendorPhone.trim(),
-        requesterName: '-',
-        location: '-',
+        requesterName: scafForm.requesterName.trim(),
+        location: scafForm.location.trim(),
         notes: '',
         entryPhoto: scafPhoto,
         vehicleNumber: summary || 'Scaffolding Items',
@@ -240,7 +244,7 @@ export default function App() {
         driverPhone: scafForm.vendorPhone.trim(),
       },
     })
-    setScafForm({ inDate: new Date().toISOString().slice(0,10), items: [ { name: 'Wooden Pole', entryQuantity: '' }, { name: 'Platform', entryQuantity: '' }, { name: 'X Frame Set', entryQuantity: '' } ], vendorName: '', vendorPhone: '' })
+    setScafForm({ inDate: new Date().toISOString().slice(0,10), items: [ { name: 'Wooden Pole', entryQuantity: '' }, { name: 'Platform', entryQuantity: '' }, { name: 'X Frame Set', entryQuantity: '' } ], vendorName: '', vendorPhone: '', requesterName: '', location: '' })
     setScafPhoto(null)
     setView('scaffolding')
   }
@@ -715,6 +719,12 @@ export default function App() {
                   <Field label="Vendor Phone Number">
                     <Input value={scafForm.vendorPhone} onChange={(e) => setScafForm({ ...scafForm, vendorPhone: e.target.value.replace(/[^0-9]/g, '').slice(0, 10) })} placeholder="10-digit number" />
                   </Field>
+                  <Field label="Requester Name">
+                    <Input value={scafForm.requesterName} onChange={(e) => setScafForm({ ...scafForm, requesterName: e.target.value })} placeholder="Requester name" />
+                  </Field>
+                  <Field label="Location">
+                    <Input value={scafForm.location} onChange={(e) => setScafForm({ ...scafForm, location: e.target.value })} placeholder="Site / Location" />
+                  </Field>
                   <div className="sm:col-span-2">
                     <p className="text-sm font-medium text-slate-800 mb-2">Item Quantities (Entry)</p>
                     <div className="grid gap-3">
@@ -952,6 +962,8 @@ export default function App() {
                         <div><p className="text-xs text-slate-500">Rental Days (Auto)</p><p className="text-sm font-medium text-slate-900">{calcRentalDays(activeJC.gateEntry?.inDate, activeJC.gateEntry?.outDate)}</p></div>
                         <div><p className="text-xs text-slate-500">Vendor Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
                         <div><p className="text-xs text-slate-500">Vendor Phone Number</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorPhone || activeJC.gateEntry?.driverPhone || '-'}</p></div>
+                        <div><p className="text-xs text-slate-500">Requester Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.requesterName || '-'}</p></div>
+                        <div className="sm:col-span-2"><p className="text-xs text-slate-500">Location</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.location || '-'}</p></div>
                       </div>
                       <div className="mt-2">
                         <p className="text-xs text-slate-500 mb-2">Items</p>
