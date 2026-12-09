@@ -226,7 +226,21 @@ export function StoreProvider({ children }) {
             ...jc,
             status: STATUS.PENDING_PRECLOSE_APPROVAL,
             updatedAt: nowIso(),
-            preClose: { outTime: action.payload.outTime || nowIso(), exitPhoto: action.payload.exitPhoto, workDetails: action.payload.workDetails || '', submittedAt: nowIso() },
+            gateEntry: jc.category === 'scaffolding' ? {
+              ...jc.gateEntry,
+              outDate: action.payload.outDate || jc.gateEntry?.outDate || '',
+              exitQuantity: action.payload.exitQuantity ?? jc.gateEntry?.exitQuantity ?? '',
+              rentalDays: action.payload.rentalDays ?? jc.gateEntry?.rentalDays ?? 0,
+            } : jc.gateEntry,
+            preClose: {
+              outTime: action.payload.outTime || nowIso(),
+              exitPhoto: action.payload.exitPhoto,
+              workDetails: action.payload.workDetails || '',
+              outDate: action.payload.outDate || '',
+              exitQuantity: action.payload.exitQuantity ?? '',
+              rentalDays: action.payload.rentalDays ?? '',
+              submittedAt: nowIso(),
+            },
             audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Security', action: 'PRE_CLOSE_SUBMITTED', note: 'Pre-close submitted' }],
           }
           await saveJobCard(updated)

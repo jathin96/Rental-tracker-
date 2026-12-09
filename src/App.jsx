@@ -120,16 +120,16 @@ export default function App() {
   // Scaffolding
   const [scafForm, setScafForm] = useState({
     itemDescription: 'Wooden Pole',
-    entryQuantity: '',
-    exitQuantity: '',
     inDate: new Date().toISOString().slice(0,10),
-    outDate: '',
+    entryQuantity: '',
     vendorName: '',
-    requesterName: '',
-    location: '',
-    notes: '',
+    vendorPhone: '',
   })
   const [scafPhoto, setScafPhoto] = useState(null)
+  const [scafExitForm, setScafExitForm] = useState({
+    outDate: new Date().toISOString().slice(0,10),
+    exitQuantity: '',
+  })
 
   const activeJC = useMemo(() => state.jobCards.find((j) => j.id === activeId) || null, [state.jobCards, activeId])
 
@@ -144,7 +144,14 @@ export default function App() {
       })
       setBillEditPhoto(null)
     }
-  }, [activeJC?.id, activeJC?.billing, role])
+    if (activeJC?.category === 'scaffolding') {
+      setScafExitForm({
+        outDate: activeJC.gateEntry?.outDate || new Date().toISOString().slice(0,10),
+        exitQuantity: activeJC.gateEntry?.exitQuantity ?? '',
+      })
+      setExitPhoto(null)
+    }
+  }, [activeJC?.id, activeJC?.billing, role, activeJC?.category, activeJC?.gateEntry?.outDate, activeJC?.gateEntry?.exitQuantity])
 
   function openCamera(title, onCapture) {
     setCamera({ open: true, title, onCapture })
@@ -173,46 +180,44 @@ export default function App() {
     if (role !== 'Security' && role !== 'Admin' && role !== 'Sharath') return false
     const s = scafForm
     if (!s.itemDescription) return false
-    if (s.entryQuantity === '' || Number(s.entryQuantity) < 0) return false
-    if (s.exitQuantity === '' || Number(s.exitQuantity) < 0) return false
     if (!s.inDate) return false
+    if (s.entryQuantity === '' || Number(s.entryQuantity) <= 0) return false
     if (!s.vendorName.trim()) return false
-    if (!s.requesterName.trim()) return false
-    if (!s.location.trim()) return false
+    if (!s.vendorPhone.trim()) return false
+    if (!/^[0-9]{10}$/.test(s.vendorPhone.trim())) return false
     if (!scafPhoto) return false
     return true
   }
 
   function submitScaffoldingEntry() {
     if (!canCreateScaffolding()) {
-      alert('Please fill all mandatory scaffolding fields and capture/upload photo.')
+      alert('Please fill all mandatory scaffolding entry fields: Item Description, In Date, Entry Quantity, Vendor Name, Vendor Phone (10 digits) and Entry Photo.')
       return
     }
-    const rentalDays = calcRentalDays(scafForm.inDate, scafForm.outDate || null)
     dispatch({
       type: 'CREATE_SCAFFOLDING_ENTRY',
       byRole: role,
       payload: {
         inTime: scafForm.inDate ? new Date(scafForm.inDate).toISOString() : new Date().toISOString(),
         itemDescription: scafForm.itemDescription,
-        entryQuantity: Number(scafForm.entryQuantity),
-        exitQuantity: Number(scafForm.exitQuantity),
         inDate: scafForm.inDate,
-        outDate: scafForm.outDate || '',
-        rentalDays,
+        entryQuantity: Number(scafForm.entryQuantity),
+        exitQuantity: '',
+        outDate: '',
+        rentalDays: 0,
         vendorName: scafForm.vendorName.trim(),
-        requesterName: scafForm.requesterName.trim(),
-        location: scafForm.location.trim(),
-        notes: scafForm.notes.trim(),
+        vendorPhone: scafForm.vendorPhone.trim(),
+        requesterName: '-',
+        location: '-',
+        notes: '',
         entryPhoto: scafPhoto,
-        // keep some common fields for display compatibility
         vehicleNumber: scafForm.itemDescription,
         vehicleType: 'Scaffolding',
         driverName: '-',
-        driverPhone: '-',
+        driverPhone: scafForm.vendorPhone.trim(),
       },
     })
-    setScafForm({ itemDescription: 'Wooden Pole', entryQuantity: '', exitQuantity: '', inDate: new Date().toISOString().slice(0,10), outDate: '', vendorName: '', requesterName: '', location: '', notes: '' })
+    setScafForm({ itemDescription: 'Wooden Pole', inDate: new Date().toISOString().slice(0,10), entryQuantity: '', vendorName: '', vendorPhone: '' })
     setScafPhoto(null)
     setView('scaffolding')
   }
@@ -273,8 +278,14 @@ export default function App() {
   }
 
   function canPreClose(jc) {
-    if (role !== 'Security' && role !== 'Admin') return false
+    if (role !== 'Security' && role !== 'Admin' && role !== 'Sharath') return false
     if (jc.status !== 'APPROVED_FOR_WORK') return false
+    if (jc.category === 'scaffolding') {
+      if (!scafExitForm.outDate) return false
+      if (scafExitForm.exitQuantity === '' || Number(scafExitForm.exitQuantity) <= 0) return false
+      if (!exitPhoto) return false
+      return true
+    }
     const vt = jc.gateEntry?.vehicleType
     if (vt === 'Tractor') {
       if ((jc.trips || []).length < 1) return false
@@ -287,12 +298,35 @@ export default function App() {
 
   function submitPreClose(jc) {
     if (!canPreClose(jc)) {
-      const vt = jc.gateEntry?.vehicleType
-      if (vt === 'Tractor') {
-        alert('Please add at least 1 trip and capture the mandatory Exit Photo before Pre-Close.')
+      if (jc.category === 'scaffolding') {
+        alert('Please fill Out Date, Exit Quantity and capture mandatory Exit Photo before Pre-Close.')
       } else {
-        alert('Please enter Work Details/Description and capture the mandatory Exit/Work Photo before Pre-Close.')
+        const vt = jc.gateEntry?.vehicleType
+        if (vt === 'Tractor') {
+          alert('Please add at least 1 trip and capture the mandatory Exit Photo before Pre-Close.')
+        } else {
+          alert('Please enter Work Details/Description and capture the mandatory Exit/Work Photo before Pre-Close.')
+        }
       }
+      return
+    }
+    if (jc.category === 'scaffolding') {
+      const rentalDays = calcRentalDays(jc.gateEntry?.inDate, scafExitForm.outDate)
+      dispatch({
+        type: 'PRE_CLOSE',
+        id: jc.id,
+        byRole: role,
+        payload: {
+          outTime: scafExitForm.outDate ? new Date(scafExitForm.outDate).toISOString() : new Date().toISOString(),
+          exitPhoto,
+          workDetails: '',
+          outDate: scafExitForm.outDate,
+          exitQuantity: Number(scafExitForm.exitQuantity),
+          rentalDays,
+        },
+      })
+      setExitPhoto(null)
+      setScafExitForm({ outDate: new Date().toISOString().slice(0,10), exitQuantity: '' })
       return
     }
     dispatch({
@@ -631,7 +665,7 @@ export default function App() {
           <div className="flex flex-col gap-6">
             <div>
               <h1 className="font-display text-xl font-semibold text-slate-900">New Scaffolding Entry</h1>
-              <p className="text-sm text-slate-500">Scaffolding rental tracking with same approval flow</p>
+              <p className="text-sm text-slate-500">Entry details (photo & approval mandatory)</p>
             </div>
             <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
               <div className="rounded-3xl border border-white/80 bg-white/80 p-6 shadow-card">
@@ -644,32 +678,15 @@ export default function App() {
                   <Field label="In Date">
                     <Input type="date" value={scafForm.inDate} onChange={(e) => setScafForm({ ...scafForm, inDate: e.target.value })} />
                   </Field>
-                  <Field label="Entry Quantity (IN)">
-                    <Input type="number" min="0" value={scafForm.entryQuantity} onChange={(e) => setScafForm({ ...scafForm, entryQuantity: e.target.value })} placeholder="0" />
+                  <Field label="Entry Quantity">
+                    <Input type="number" min="1" value={scafForm.entryQuantity} onChange={(e) => setScafForm({ ...scafForm, entryQuantity: e.target.value })} placeholder="0" />
                   </Field>
-                  <Field label="Exit Quantity (OUT)">
-                    <Input type="number" min="0" value={scafForm.exitQuantity} onChange={(e) => setScafForm({ ...scafForm, exitQuantity: e.target.value })} placeholder="0" />
+                  <Field label="Vendor Name">
+                    <Input value={scafForm.vendorName} onChange={(e) => setScafForm({ ...scafForm, vendorName: e.target.value })} placeholder="Vendor name" />
                   </Field>
-                  <Field label="Out Date (optional)">
-                    <Input type="date" value={scafForm.outDate} onChange={(e) => setScafForm({ ...scafForm, outDate: e.target.value })} />
+                  <Field label="Vendor Phone Number">
+                    <Input value={scafForm.vendorPhone} onChange={(e) => setScafForm({ ...scafForm, vendorPhone: e.target.value.replace(/[^0-9]/g, '').slice(0, 10) })} placeholder="10-digit number" />
                   </Field>
-                  <Field label="Rental Days (Auto)">
-                    <Input value={String(calcRentalDays(scafForm.inDate, scafForm.outDate || null))} readOnly />
-                  </Field>
-                  <Field label="Vendor / Party Name">
-                    <Input value={scafForm.vendorName} onChange={(e) => setScafForm({ ...scafForm, vendorName: e.target.value })} placeholder="Vendor / Party" />
-                  </Field>
-                  <Field label="Requester Name">
-                    <Input value={scafForm.requesterName} onChange={(e) => setScafForm({ ...scafForm, requesterName: e.target.value })} placeholder="Requester" />
-                  </Field>
-                  <Field label="Location">
-                    <Input value={scafForm.location} onChange={(e) => setScafForm({ ...scafForm, location: e.target.value })} placeholder="Site / Location" />
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <Field label="Notes">
-                      <Textarea rows={3} value={scafForm.notes} onChange={(e) => setScafForm({ ...scafForm, notes: e.target.value })} placeholder="Any notes" />
-                    </Field>
-                  </div>
                 </div>
               </div>
               <div className="flex flex-col gap-4">
@@ -891,10 +908,8 @@ export default function App() {
                       <div><p className="text-xs text-slate-500">Exit Quantity</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.exitQuantity ?? '-'}</p></div>
                       <div><p className="text-xs text-slate-500">Out Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.outDate || '-'}</p></div>
                       <div><p className="text-xs text-slate-500">Rental Days (Auto)</p><p className="text-sm font-medium text-slate-900">{calcRentalDays(activeJC.gateEntry?.inDate, activeJC.gateEntry?.outDate)}</p></div>
-                      <div><p className="text-xs text-slate-500">Vendor / Party</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
-                      <div><p className="text-xs text-slate-500">Requester Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.requesterName}</p></div>
-                      <div className="sm:col-span-2"><p className="text-xs text-slate-500">Location</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.location}</p></div>
-                      {activeJC.gateEntry?.notes && <div className="sm:col-span-2"><p className="text-xs text-slate-500">Notes</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.notes}</p></div>}
+                      <div><p className="text-xs text-slate-500">Vendor Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
+                      <div><p className="text-xs text-slate-500">Vendor Phone Number</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorPhone || activeJC.gateEntry?.driverPhone || '-'}</p></div>
                     </div>
                   ) : (
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -947,114 +962,28 @@ export default function App() {
                       </div>
                       <StatusPill status={activeJC.status} />
                     </div>
-                    {activeJC.gateEntry?.vehicleType === 'Tractor' ? (
+                    {activeJC.category === 'scaffolding' ? (
                       <div className="mt-4 flex flex-col gap-4">
                         <div className="grid gap-3 sm:grid-cols-2">
-                          <Field label="Material Type">
-                            <Select value={tripForm.materialType} onChange={(e) => setTripForm({ ...tripForm, materialType: e.target.value })}>
-                              {materials.map((m) => (
-                                <option key={m} value={m}>
-                                  {m}
-                                </option>
-                              ))}
-                            </Select>
+                          <Field label="Out Date">
+                            <Input type="date" value={scafExitForm.outDate} onChange={(e) => setScafExitForm({ ...scafExitForm, outDate: e.target.value })} />
                           </Field>
-                          <Field label="Movement">
-                            <div className="flex items-center gap-2 rounded-full bg-slate-100 p-1">
-                              {['Inside', 'Outside'].map((mv) => (
-                                <button
-                                  key={mv}
-                                  onClick={() => setTripForm({ ...tripForm, movement: mv })}
-                                  className={`flex-1 rounded-full px-3 py-1.5 text-sm transition ${tripForm.movement === mv ? 'bg-ink-950 text-white' : 'text-slate-600'}`}
-                                >
-                                  {mv}
-                                </button>
-                              ))}
-                            </div>
-                          </Field                        >
+                          <Field label="Exit Quantity">
+                            <Input type="number" min="0" value={scafExitForm.exitQuantity} onChange={(e) => setScafExitForm({ ...scafExitForm, exitQuantity: e.target.value })} placeholder="0" />
+                          </Field>
+                        </div>
+                        <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                          Rental Days (Auto): <span className="font-semibold">{calcRentalDays(activeJC.gateEntry?.inDate, scafExitForm.outDate)}</span>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
                           <div className="flex items-center gap-2">
                             <Camera className="h-5 w-5 text-safety-500" />
                             <div>
-                              <p className="text-sm font-medium text-slate-900">Live Trip Photo (mandatory per trip)</p>
-                              <p className="text-xs text-slate-500">Capture loaded tractor at gate</p>
+                              <p className="text-sm font-medium text-slate-900">Mandatory Exit Photo</p>
+                              <p className="text-xs text-slate-500">Capture/upload exit photo (approval mandatory)</p>
                             </div>
                           </div>
-                          <button onClick={() => openCamera('Trip Photo', (img) => setTripPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">
-                            Open Camera
-                          </button>
-                        </div>
-                        {tripPhoto && (
-                          <div className="overflow-hidden rounded-2xl">
-                            <img src={tripPhoto.dataUrl} alt="Trip" className="h-48 w-full object-cover" />
-                            <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
-                              <span>Trip photo</span>
-                              <span>{formatTimestamp(tripPhoto.timestamp)}</span>
-                            </div>
-                          </div>
-                        )}
-                        <button onClick={() => addTrip(activeJC)} disabled={!canAddTrip(activeJC)} className="flex items-center justify-center gap-2 rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50">
-                          <Plus className="h-4 w-4" />
-                          Add Trip
-                        </button>
-
-                        <div className="border-t border-slate-200 pt-4">
-                          <div className="flex items-center justify-between">
-                            <p className="font-medium text-slate-900">Pre-Close</p>
-                            <p className="text-sm text-slate-500">Total Loads: {(activeJC.trips || []).length}</p>
-                          </div>
-                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <Field label="OUT Time">
-                              <Input value={formatTimestamp(preCloseForm.outTime)} readOnly />
-                            </Field>
-                          </div>
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
-                            <div className="flex items-center gap-2">
-                              <Camera className="h-5 w-5 text-safety-500" />
-                              <div>
-                                <p className="text-sm font-medium text-slate-900">Live Exit Photo (mandatory)</p>
-                                <p className="text-xs text-slate-500">Capture exit/gate photo</p>
-                              </div>
-                            </div>
-                            <button onClick={() => openCamera('Exit Photo', (img) => setExitPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">
-                              Open Camera
-                            </button>
-                          </div>
-                          {exitPhoto && (
-                            <div className="mt-3 overflow-hidden rounded-2xl">
-                              <img src={exitPhoto.dataUrl} alt="Exit" className="h-48 w-full object-cover" />
-                              <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
-                                <span>Exit photo</span>
-                                <span>{formatTimestamp(exitPhoto.timestamp)}</span>
-                              </div>
-                            </div>
-                          )}
-                          <button onClick={() => submitPreClose(activeJC)} disabled={!canPreClose(activeJC)} className="mt-4 flex items-center justify-center gap-2 rounded-full bg-safety-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-safety-400 disabled:cursor-not-allowed disabled:opacity-50">
-                            <CheckCircle2 className="h-4 w-4" />
-                            Pre-Close Job Card
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="mt-4 flex flex-col gap-4">
-                        <Field label="Work Details / Description">
-                          <Textarea rows={4} value={preCloseForm.workDetails} onChange={(e) => setPreCloseForm({ ...preCloseForm, workDetails: e.target.value })} placeholder={`Describe work done (${activeJC.gateEntry?.vehicleType || 'JCB/Crane'})`} />
-                        </Field>
-                        <Field label="Exit Time">
-                          <Input value={formatTimestamp(preCloseForm.outTime)} readOnly />
-                        </Field>
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
-                          <div className="flex items-center gap-2">
-                            <Camera className="h-5 w-5 text-safety-500" />
-                            <div>
-                              <p className="text-sm font-medium text-slate-900">Live Work/Exit Photo (mandatory)</p>
-                              <p className="text-xs text-slate-500">Capture at exit</p>
-                            </div>
-                          </div>
-                          <button onClick={() => openCamera('Work/Exit Photo', (img) => setExitPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">
-                            Open Camera
-                          </button>
+                          <button onClick={() => openCamera('Scaffolding Exit Photo', (img) => setExitPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">Open Camera</button>
                         </div>
                         {exitPhoto && (
                           <div className="overflow-hidden rounded-2xl">
@@ -1067,7 +996,106 @@ export default function App() {
                         )}
                         <button onClick={() => submitPreClose(activeJC)} disabled={!canPreClose(activeJC)} className="flex items-center justify-center gap-2 rounded-full bg-safety-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-safety-400 disabled:cursor-not-allowed disabled:opacity-50">
                           <CheckCircle2 className="h-4 w-4" />
-                          Pre-Close Job Card
+                          Submit Exit (Pre-Close)
+                        </button>
+                      </div>
+                    ) : activeJC.gateEntry?.vehicleType === 'Tractor' ? (
+                      <div className="mt-4 flex flex-col gap-4">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field label="Material Type">
+                            <Select value={tripForm.materialType} onChange={(e) => setTripForm({ ...tripForm, materialType: e.target.value })}>
+                              {materials.map((m) => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                            </Select>
+                          </Field>
+                          <Field label="Movement">
+                            <div className="flex items-center gap-2 rounded-full bg-slate-100 p-1">
+                              {['Inside', 'Outside'].map((mv) => (
+                                <button key={mv} onClick={() => setTripForm({ ...tripForm, movement: mv })} className={`flex-1 rounded-full px-3 py-1.5 text-sm transition ${tripForm.movement === mv ? 'bg-ink-950 text-white' : 'text-slate-600'}`}>{mv}</button>
+                              ))}
+                            </div>
+                          </Field>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
+                          <div className="flex items-center gap-2">
+                            <Camera className="h-5 w-5 text-safety-500" />
+                            <div>
+                              <p className="text-sm font-medium text-slate-900">Live Trip Photo (mandatory per trip)</p>
+                              <p className="text-xs text-slate-500">Capture loaded tractor at gate</p>
+                            </div>
+                          </div>
+                          <button onClick={() => openCamera('Trip Photo', (img) => setTripPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">Open Camera</button>
+                        </div>
+                        {tripPhoto && (
+                          <div className="overflow-hidden rounded-2xl">
+                            <img src={tripPhoto.dataUrl} alt="Trip" className="h-48 w-full object-cover" />
+                            <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
+                              <span>Trip photo</span>
+                              <span>{formatTimestamp(tripPhoto.timestamp)}</span>
+                            </div>
+                          </div>
+                        )}
+                        <button onClick={() => addTrip(activeJC)} disabled={!canAddTrip(activeJC)} className="flex items-center justify-center gap-2 rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50">
+                          <Plus className="h-4 w-4" /> Add Trip
+                        </button>
+                        <div className="border-t border-slate-200 pt-4">
+                          <div className="flex items-center justify-between">
+                            <p className="font-medium text-slate-900">Pre-Close</p>
+                            <p className="text-sm text-slate-500">Total Loads: {(activeJC.trips || []).length}</p>
+                          </div>
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                            <Field label="OUT Time"><Input value={formatTimestamp(preCloseForm.outTime)} readOnly /></Field>
+                          </div>
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
+                            <div className="flex items-center gap-2">
+                              <Camera className="h-5 w-5 text-safety-500" />
+                              <div>
+                                <p className="text-sm font-medium text-slate-900">Live Exit Photo (mandatory)</p>
+                                <p className="text-xs text-slate-500">Capture exit/gate photo</p>
+                              </div>
+                            </div>
+                            <button onClick={() => openCamera('Exit Photo', (img) => setExitPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">Open Camera</button>
+                          </div>
+                          {exitPhoto && (
+                            <div className="mt-3 overflow-hidden rounded-2xl">
+                              <img src={exitPhoto.dataUrl} alt="Exit" className="h-48 w-full object-cover" />
+                              <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
+                                <span>Exit photo</span><span>{formatTimestamp(exitPhoto.timestamp)}</span>
+                              </div>
+                            </div>
+                          )}
+                          <button onClick={() => submitPreClose(activeJC)} disabled={!canPreClose(activeJC)} className="mt-4 flex items-center justify-center gap-2 rounded-full bg-safety-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-safety-400 disabled:cursor-not-allowed disabled:opacity-50">
+                            <CheckCircle2 className="h-4 w-4" /> Pre-Close Job Card
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-4 flex flex-col gap-4">
+                        <Field label="Work Details / Description">
+                          <Textarea rows={4} value={preCloseForm.workDetails} onChange={(e) => setPreCloseForm({ ...preCloseForm, workDetails: e.target.value })} placeholder={`Describe work done (${activeJC.gateEntry?.vehicleType || 'JCB/Crane'})`} />
+                        </Field>
+                        <Field label="Exit Time"><Input value={formatTimestamp(preCloseForm.outTime)} readOnly /></Field>
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 p-4">
+                          <div className="flex items-center gap-2">
+                            <Camera className="h-5 w-5 text-safety-500" />
+                            <div>
+                              <p className="text-sm font-medium text-slate-900">Live Work/Exit Photo (mandatory)</p>
+                              <p className="text-xs text-slate-500">Capture at exit</p>
+                            </div>
+                          </div>
+                          <button onClick={() => openCamera('Work/Exit Photo', (img) => setExitPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">Open Camera</button>
+                        </div>
+                        {exitPhoto && (
+                          <div className="overflow-hidden rounded-2xl">
+                            <img src={exitPhoto.dataUrl} alt="Exit" className="h-48 w-full object-cover" />
+                            <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
+                              <span>Exit photo</span><span>{formatTimestamp(exitPhoto.timestamp)}</span>
+                            </div>
+                          </div>
+                        )}
+                        <button onClick={() => submitPreClose(activeJC)} disabled={!canPreClose(activeJC)} className="flex items-center justify-center gap-2 rounded-full bg-safety-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-safety-400 disabled:cursor-not-allowed disabled:opacity-50">
+                          <CheckCircle2 className="h-4 w-4" /> Pre-Close Job Card
                         </button>
                       </div>
                     )}
