@@ -63,8 +63,18 @@ function Textarea(props) {
   return <textarea {...props} className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm transition focus:border-safety-400 focus:outline-none focus:ring-2 focus:ring-safety-400/10 ${props.className || ''}`} />
 }
 
+function calcRentalDays(inDate, outDate) {
+  if (!inDate) return 0
+  const start = new Date(inDate)
+  const end = outDate ? new Date(outDate) : new Date()
+  start.setHours(0,0,0,0)
+  end.setHours(0,0,0,0)
+  const diff = Math.round((end - start) / (1000 * 60 * 60 * 24))
+  return diff >= 0 ? diff : 0
+}
+
 export default function App() {
-  const { state, dispatch, roles, vehicleTypes, materials, formatTimestamp } = useStore()
+  const { state, dispatch, roles, vehicleTypes, materials, scaffoldingItems, formatTimestamp } = useStore()
   const { user, profile, role: authRole, loading: authLoading, signOut } = useAuth()
   const role = authRole || state.role
 
@@ -75,7 +85,7 @@ export default function App() {
     return <Login />
   }
 
-  const [view, setView] = useState('list') // list | create | detail
+  const [view, setView] = useState('list') // list | create | detail | history | scaffolding | create_scaffolding
   const [activeId, setActiveId] = useState(null)
 
   const [camera, setCamera] = useState({ open: false, title: '', onCapture: null })
@@ -106,6 +116,20 @@ export default function App() {
   const [xeroxPhoto, setXeroxPhoto] = useState(null)
   const [billEditForm, setBillEditForm] = useState({ billReceived: 'Yes', invoiceNumber: '', billAmount: '', inwardChecked: false, inwardEntry: '' })
   const [billEditPhoto, setBillEditPhoto] = useState(null)
+
+  // Scaffolding
+  const [scafForm, setScafForm] = useState({
+    itemDescription: 'Wooden Pole',
+    entryQuantity: '',
+    exitQuantity: '',
+    inDate: new Date().toISOString().slice(0,10),
+    outDate: '',
+    vendorName: '',
+    requesterName: '',
+    location: '',
+    notes: '',
+  })
+  const [scafPhoto, setScafPhoto] = useState(null)
 
   const activeJC = useMemo(() => state.jobCards.find((j) => j.id === activeId) || null, [state.jobCards, activeId])
 
@@ -143,6 +167,54 @@ export default function App() {
     if (!v.location.trim()) return false
     if (!entryPhoto) return false
     return true
+  }
+
+  function canCreateScaffolding() {
+    if (role !== 'Security' && role !== 'Admin' && role !== 'Sharath') return false
+    const s = scafForm
+    if (!s.itemDescription) return false
+    if (s.entryQuantity === '' || Number(s.entryQuantity) < 0) return false
+    if (s.exitQuantity === '' || Number(s.exitQuantity) < 0) return false
+    if (!s.inDate) return false
+    if (!s.vendorName.trim()) return false
+    if (!s.requesterName.trim()) return false
+    if (!s.location.trim()) return false
+    if (!scafPhoto) return false
+    return true
+  }
+
+  function submitScaffoldingEntry() {
+    if (!canCreateScaffolding()) {
+      alert('Please fill all mandatory scaffolding fields and capture/upload photo.')
+      return
+    }
+    const rentalDays = calcRentalDays(scafForm.inDate, scafForm.outDate || null)
+    dispatch({
+      type: 'CREATE_SCAFFOLDING_ENTRY',
+      byRole: role,
+      payload: {
+        inTime: scafForm.inDate ? new Date(scafForm.inDate).toISOString() : new Date().toISOString(),
+        itemDescription: scafForm.itemDescription,
+        entryQuantity: Number(scafForm.entryQuantity),
+        exitQuantity: Number(scafForm.exitQuantity),
+        inDate: scafForm.inDate,
+        outDate: scafForm.outDate || '',
+        rentalDays,
+        vendorName: scafForm.vendorName.trim(),
+        requesterName: scafForm.requesterName.trim(),
+        location: scafForm.location.trim(),
+        notes: scafForm.notes.trim(),
+        entryPhoto: scafPhoto,
+        // keep some common fields for display compatibility
+        vehicleNumber: scafForm.itemDescription,
+        vehicleType: 'Scaffolding',
+        driverName: '-',
+        driverPhone: '-',
+      },
+    })
+    setScafForm({ itemDescription: 'Wooden Pole', entryQuantity: '', exitQuantity: '', inDate: new Date().toISOString().slice(0,10), outDate: '', vendorName: '', requesterName: '', location: '', notes: '' })
+    setScafPhoto(null)
+    setView('scaffolding')
   }
 
   function submitGateEntry() {
@@ -354,7 +426,11 @@ export default function App() {
   const [historySearch, setHistorySearch] = useState({ vehicleNumber: '', date: '' })
 
   const queue = useMemo(() => {
-    return state.jobCards
+    return state.jobCards.filter((jc) => (jc.category || 'vehicle') === 'vehicle')
+  }, [state.jobCards])
+
+  const scaffoldingQueue = useMemo(() => {
+    return state.jobCards.filter((jc) => jc.category === 'scaffolding')
   }, [state.jobCards])
 
   const historyCards = useMemo(() => {
@@ -411,8 +487,20 @@ export default function App() {
                 New Gate Entry
               </button>
             )}
+            {(role === 'Security' || role === 'Admin' || role === 'Sharath') && (
+              <button
+                onClick={() => setView('create_scaffolding')}
+                className="flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
+              >
+                <Plus className="h-4 w-4" />
+                New Scaffolding Entry
+              </button>
+            )}
             <button onClick={() => setView('list')} className={`rounded-full px-4 py-2 text-sm font-medium transition hover:bg-slate-100 hover:text-slate-900 ${view === 'list' ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600'}`}>
               Job Cards
+            </button>
+            <button onClick={() => setView('scaffolding')} className={`rounded-full px-4 py-2 text-sm font-medium transition hover:bg-slate-100 hover:text-slate-900 ${view === 'scaffolding' ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600'}`}>
+              Scaffolding
             </button>
             <button onClick={() => setView('history')} className={`rounded-full px-4 py-2 text-sm font-medium transition hover:bg-slate-100 hover:text-slate-900 ${view === 'history' ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600'}`}>
               History
@@ -486,6 +574,136 @@ export default function App() {
                   </div>
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {view === 'scaffolding' && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="font-display text-xl font-semibold text-slate-900">Scaffolding Rental Tracker</h1>
+                <p className="text-sm text-slate-500">All scaffolding entries visible to all users</p>
+              </div>
+              <div className="text-sm text-slate-500">{scaffoldingQueue.length} record(s)</div>
+            </div>
+            {scaffoldingQueue.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-slate-300 bg-white/60 py-12 text-center">
+                <ClipboardList className="h-8 w-8 text-slate-400" />
+                <p className="font-medium text-slate-700">No scaffolding entries yet</p>
+                <p className="text-sm text-slate-500">Create a scaffolding entry to start tracking</p>
+              </div>
+            ) : (
+              <div className="grid gap-3">
+                {scaffoldingQueue.map((jc) => (
+                  <button
+                    key={jc.id}
+                    onClick={() => { setActiveId(jc.id); setView('detail') }}
+                    className="flex flex-col gap-3 rounded-3xl border border-white/80 bg-white/80 p-5 text-left shadow-card transition hover:-translate-y-0.5 hover:shadow-float"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-700">
+                          <ClipboardList className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <p className="font-medium text-slate-900">{jc.gateEntry?.itemDescription}</p>
+                          <p className="text-sm text-slate-500">{jc.gateEntry?.vendorName} • {jc.gateEntry?.location}</p>
+                        </div>
+                      </div>
+                      <StatusPill status={jc.status} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500">
+                      <span>IN Qty: {jc.gateEntry?.entryQuantity ?? '-'}</span>
+                      <span>OUT Qty: {jc.gateEntry?.exitQuantity ?? '-'}</span>
+                      <span>In Date: {jc.gateEntry?.inDate || '-'}</span>
+                      <span>Out Date: {jc.gateEntry?.outDate || '-'}</span>
+                      <span className="font-medium text-slate-700">Rental Days: {calcRentalDays(jc.gateEntry?.inDate, jc.gateEntry?.outDate)}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {view === 'create_scaffolding' && (role === 'Security' || role === 'Admin' || role === 'Sharath') && (
+          <div className="flex flex-col gap-6">
+            <div>
+              <h1 className="font-display text-xl font-semibold text-slate-900">New Scaffolding Entry</h1>
+              <p className="text-sm text-slate-500">Scaffolding rental tracking with same approval flow</p>
+            </div>
+            <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+              <div className="rounded-3xl border border-white/80 bg-white/80 p-6 shadow-card">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Item Description">
+                    <Select value={scafForm.itemDescription} onChange={(e) => setScafForm({ ...scafForm, itemDescription: e.target.value })}>
+                      {(scaffoldingItems || ['Wooden Pole','Platform','X Frame Set']).map((it) => <option key={it} value={it}>{it}</option>)}
+                    </Select>
+                  </Field>
+                  <Field label="In Date">
+                    <Input type="date" value={scafForm.inDate} onChange={(e) => setScafForm({ ...scafForm, inDate: e.target.value })} />
+                  </Field>
+                  <Field label="Entry Quantity (IN)">
+                    <Input type="number" min="0" value={scafForm.entryQuantity} onChange={(e) => setScafForm({ ...scafForm, entryQuantity: e.target.value })} placeholder="0" />
+                  </Field>
+                  <Field label="Exit Quantity (OUT)">
+                    <Input type="number" min="0" value={scafForm.exitQuantity} onChange={(e) => setScafForm({ ...scafForm, exitQuantity: e.target.value })} placeholder="0" />
+                  </Field>
+                  <Field label="Out Date (optional)">
+                    <Input type="date" value={scafForm.outDate} onChange={(e) => setScafForm({ ...scafForm, outDate: e.target.value })} />
+                  </Field>
+                  <Field label="Rental Days (Auto)">
+                    <Input value={String(calcRentalDays(scafForm.inDate, scafForm.outDate || null))} readOnly />
+                  </Field>
+                  <Field label="Vendor / Party Name">
+                    <Input value={scafForm.vendorName} onChange={(e) => setScafForm({ ...scafForm, vendorName: e.target.value })} placeholder="Vendor / Party" />
+                  </Field>
+                  <Field label="Requester Name">
+                    <Input value={scafForm.requesterName} onChange={(e) => setScafForm({ ...scafForm, requesterName: e.target.value })} placeholder="Requester" />
+                  </Field>
+                  <Field label="Location">
+                    <Input value={scafForm.location} onChange={(e) => setScafForm({ ...scafForm, location: e.target.value })} placeholder="Site / Location" />
+                  </Field>
+                  <div className="sm:col-span-2">
+                    <Field label="Notes">
+                      <Textarea rows={3} value={scafForm.notes} onChange={(e) => setScafForm({ ...scafForm, notes: e.target.value })} placeholder="Any notes" />
+                    </Field>
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-col gap-4">
+                <div className="rounded-3xl border border-white/80 bg-white/80 p-6 shadow-card">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Camera className="h-5 w-5 text-safety-500" />
+                      <div>
+                        <p className="font-medium text-slate-900">Mandatory Entry Photo</p>
+                        <p className="text-sm text-slate-500">Capture or upload scaffolding photo</p>
+                      </div>
+                    </div>
+                    <button onClick={() => openCamera('Scaffolding Entry Photo', (img) => setScafPhoto(img))} className="rounded-full bg-ink-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink-900">Open Camera</button>
+                  </div>
+                  {scafPhoto ? (
+                    <div className="mt-4 overflow-hidden rounded-2xl">
+                      <img src={scafPhoto.dataUrl} alt="Scaffolding" className="h-64 w-full object-cover" />
+                      <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
+                        <span>Photo</span>
+                        <span>{formatTimestamp(scafPhoto.timestamp)}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 py-10 text-center">
+                      <ImageIcon className="h-6 w-6 text-slate-400" />
+                      <p className="text-sm text-slate-600">No photo captured yet</p>
+                    </div>
+                  )}
+                </div>
+                <button onClick={submitScaffoldingEntry} disabled={!canCreateScaffolding()} className="flex items-center justify-center gap-2 rounded-full bg-safety-500 px-6 py-3 text-sm font-semibold text-slate-950 transition hover:bg-safety-400 disabled:cursor-not-allowed disabled:opacity-50">
+                  <CheckCircle2 className="h-4 w-4" />
+                  Submit Scaffolding Entry
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -640,14 +858,16 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="font-display text-xl font-semibold text-slate-900">{activeJC.gateEntry?.vehicleNumber}</h1>
+                  <h1 className="font-display text-xl font-semibold text-slate-900">{activeJC.category === 'scaffolding' ? activeJC.gateEntry?.itemDescription : activeJC.gateEntry?.vehicleNumber}</h1>
                   <StatusPill status={activeJC.status} />
                 </div>
                 <p className="text-sm text-slate-500">
-                  {activeJC.gateEntry?.vehicleType} • {activeJC.gateEntry?.vendorName} • {activeJC.gateEntry?.location}
+                  {activeJC.category === 'scaffolding'
+                    ? `Scaffolding • ${activeJC.gateEntry?.vendorName} • ${activeJC.gateEntry?.location}`
+                    : `${activeJC.gateEntry?.vehicleType} • ${activeJC.gateEntry?.vendorName} • ${activeJC.gateEntry?.location}`}
                 </p>
               </div>
-              <button onClick={() => setView('list')} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100">
+              <button onClick={() => setView(activeJC.category === 'scaffolding' ? 'scaffolding' : 'list')} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100">
                 Back to list
               </button>
             </div>
@@ -661,43 +881,37 @@ export default function App() {
                 <div className="rounded-3xl border border-white/80 bg-white/80 p-6 shadow-card">
                   <div className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-safety-500" />
-                    <p className="font-medium text-slate-900">Gate Entry Details</p>
+                    <p className="font-medium text-slate-900">{activeJC.category === 'scaffolding' ? 'Scaffolding Entry Details' : 'Gate Entry Details'}</p>
                   </div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <p className="text-xs text-slate-500">IN Time</p>
-                      <p className="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.gateEntry?.inTime)}</p>
+                  {activeJC.category === 'scaffolding' ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <div><p className="text-xs text-slate-500">Item Description</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.itemDescription}</p></div>
+                      <div><p className="text-xs text-slate-500">In Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.inDate || '-'}</p></div>
+                      <div><p className="text-xs text-slate-500">Entry Quantity</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.entryQuantity ?? '-'}</p></div>
+                      <div><p className="text-xs text-slate-500">Exit Quantity</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.exitQuantity ?? '-'}</p></div>
+                      <div><p className="text-xs text-slate-500">Out Date</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.outDate || '-'}</p></div>
+                      <div><p className="text-xs text-slate-500">Rental Days (Auto)</p><p className="text-sm font-medium text-slate-900">{calcRentalDays(activeJC.gateEntry?.inDate, activeJC.gateEntry?.outDate)}</p></div>
+                      <div><p className="text-xs text-slate-500">Vendor / Party</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
+                      <div><p className="text-xs text-slate-500">Requester Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.requesterName}</p></div>
+                      <div className="sm:col-span-2"><p className="text-xs text-slate-500">Location</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.location}</p></div>
+                      {activeJC.gateEntry?.notes && <div className="sm:col-span-2"><p className="text-xs text-slate-500">Notes</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.notes}</p></div>}
                     </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Vehicle Type</p>
-                      <p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vehicleType}</p>
+                  ) : (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <div><p className="text-xs text-slate-500">IN Time</p><p className="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.gateEntry?.inTime)}</p></div>
+                      <div><p className="text-xs text-slate-500">Vehicle Type</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vehicleType}</p></div>
+                      <div><p className="text-xs text-slate-500">Vendor Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p></div>
+                      <div><p className="text-xs text-slate-500">Requester Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.requesterName}</p></div>
+                      <div><p className="text-xs text-slate-500">Driver Name</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.driverName}</p></div>
+                      <div><p className="text-xs text-slate-500">Driver Phone</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.driverPhone}</p></div>
+                      <div className="sm:col-span-2"><p className="text-xs text-slate-500">Location</p><p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.location}</p></div>
                     </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Vendor Name</p>
-                      <p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.vendorName}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Requester Name</p>
-                      <p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.requesterName}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Driver Name</p>
-                      <p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.driverName}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Driver Phone</p>
-                      <p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.driverPhone}</p>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <p className="text-xs text-slate-500">Location</p>
-                      <p className="text-sm font-medium text-slate-900">{activeJC.gateEntry?.location}</p>
-                    </div>
-                  </div>
+                  )}
                   {activeJC.gateEntry?.entryPhoto && (
                     <div className="mt-4 overflow-hidden rounded-2xl">
                       <img src={activeJC.gateEntry.entryPhoto.dataUrl} alt="Gate entry" className="h-64 w-full object-cover" />
                       <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
-                        <span>Live Gate Entry Photo</span>
+                        <span>{activeJC.category === 'scaffolding' ? 'Scaffolding Entry Photo' : 'Live Gate Entry Photo'}</span>
                         <span>{formatTimestamp(activeJC.gateEntry.entryPhoto.timestamp)}</span>
                       </div>
                     </div>

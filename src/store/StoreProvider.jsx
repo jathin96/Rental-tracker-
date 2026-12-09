@@ -7,6 +7,7 @@ const StoreContext = createContext(null)
 const ROLES = ['Security', 'Devaraj', 'Sharath', 'Admin']
 const VEHICLE_TYPES = ['Tractor', 'JCB', 'Crane', 'Tipper', 'Lorry']
 const MATERIALS = ['Debris', 'M-Sand', 'Stone', 'Bricks', 'Tile', 'Chips']
+const SCAFFOLDING_ITEMS = ['Wooden Pole', 'Platform', 'X Frame Set']
 
 const STATUS = {
   PENDING_ENTRY_APPROVAL: 'PENDING_ENTRY_APPROVAL',
@@ -117,11 +118,45 @@ export function StoreProvider({ children }) {
         if (action.type === 'CREATE_GATE_ENTRY') {
           const jobCard = {
             id: uid(),
+            category: 'vehicle',
             status: STATUS.PENDING_ENTRY_APPROVAL,
             createdAt: nowIso(),
             updatedAt: nowIso(),
             created_by: user?.id,
             audit: [{ at: nowIso(), byRole: action.byRole || role || 'Security', action: 'GATE_ENTRY_CREATED', note: 'Gate entry submitted' }],
+            gateEntry: action.payload,
+            trips: [],
+            preClose: null,
+            billing: null,
+            closure: null,
+            approvals: {
+              entryApprovedAt: null,
+              entryApprovedBy: null,
+              entryRejectedAt: null,
+              entryRejectedBy: null,
+              entryRejectReason: null,
+              preCloseApprovedAt: null,
+              preCloseApprovedBy: null,
+              preCloseRejectedAt: null,
+              preCloseRejectedBy: null,
+              preCloseRejectReason: null,
+              fullClosedAt: null,
+              fullClosedBy: null,
+            },
+          }
+          await saveJobCard(jobCard)
+          await fetchJobCards()
+          return
+        }
+        if (action.type === 'CREATE_SCAFFOLDING_ENTRY') {
+          const jobCard = {
+            id: uid(),
+            category: 'scaffolding',
+            status: STATUS.PENDING_ENTRY_APPROVAL,
+            createdAt: nowIso(),
+            updatedAt: nowIso(),
+            created_by: user?.id,
+            audit: [{ at: nowIso(), byRole: action.byRole || role || 'Security', action: 'SCAFFOLDING_ENTRY_CREATED', note: 'Scaffolding entry submitted' }],
             gateEntry: action.payload,
             trips: [],
             preClose: null,
@@ -268,6 +303,7 @@ export function StoreProvider({ children }) {
       roles: ROLES,
       vehicleTypes: VEHICLE_TYPES,
       materials: MATERIALS,
+      scaffoldingItems: SCAFFOLDING_ITEMS,
       status: STATUS,
       formatTimestamp,
       refresh: fetchJobCards,
