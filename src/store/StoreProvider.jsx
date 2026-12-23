@@ -45,6 +45,31 @@ function reducer(state, action) {
   switch (action.type) {
     case 'LOAD':
       return { ...state, jobCards: action.jobCards || [] }
+    case 'PATCH_LOCAL': {
+      const idx = state.jobCards.findIndex((j) => j.id === action.card.id)
+      if (idx === -1) return { ...state, jobCards: [action.card, ...state.jobCards] }
+      const next = [...state.jobCards]
+      next[idx] = action.card
+      return { ...state, jobCards: next }
+    }
+    case 'UPSERT_REMOTE': {
+      const idx = state.jobCards.findIndex((j) => j.id === action.card.id)
+      if (idx === -1) return { ...state, jobCards: [action.card, ...state.jobCards] }
+      const cur = state.jobCards[idx]
+      const inc = action.card
+      const merged = {
+        ...cur,
+        ...inc,
+        status: inc.status || cur.status,
+        audit: (inc.audit?.length || 0) >= (cur.audit?.length || 0) ? inc.audit : cur.audit,
+        approvals: { ...(cur.approvals || {}), ...(inc.approvals || {}) },
+      }
+      const next = [...state.jobCards]
+      next[idx] = merged
+      return { ...state, jobCards: next }
+    }
+    case 'REMOVE_CARD':
+      return { ...state, jobCards: state.jobCards.filter((j) => j.id !== action.id) }
     default:
       return state
   }
@@ -71,8 +96,17 @@ export function StoreProvider({ children }) {
           schema: 'public',
           table: 'job_cards',
         },
-        () => {
-          fetchJobCards()
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            if (payload.old?.id) dispatch({ type: 'REMOVE_CARD', id: payload.old.id })
+            return
+          }
+          const row = payload.new
+          if (!row?.id) return
+          dispatch({
+            type: 'UPSERT_REMOTE',
+            card: { ...(row.data || {}), id: row.id, status: row.status },
+          })
         }
       )
       .subscribe()
@@ -84,13 +118,33 @@ export function StoreProvider({ children }) {
 
   async function fetchJobCards() {
     try {
-      const { data, error } = await supabase
+      // Load light metadata first so the approval status column is always authoritative.
+      const { data: meta, error: metaError } = await supabase
         .from('job_cards')
-        .select('*')
+        .select('id,status,created_at,updated_at')
         .order('created_at', { ascending: false })
-      if (error) throw error
-      const jcs = (data || []).map((row) => row.data).filter(Boolean)
-      dispatch({ type: 'LOAD', jobCards: jcs })
+      if (metaError) throw metaError
+      const rows = meta || []
+      const cards = new Map()
+      // Fetch heavy data in small batches to avoid statement timeouts on large rows.
+      for (let i = 0; i < rows.length; i += 4) {
+        const chunk = rows.slice(i, i + 4)
+        const results = await Promise.allSettled(
+          chunk.map((r) => supabase.from('job_cards').select('data').eq('id', r.id).single())
+        )
+        results.forEach((res, idx) => {
+          const r = chunk[idx]
+          const d = res.status === 'fulfilled' && !res.value.error ? res.value.value?.data : null
+          cards.set(r.id, {
+            ...(d || {}),
+            id: r.id,
+            status: r.status,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+          })
+        })
+      }
+      dispatch({ type: 'LOAD', jobCards: Array.from(cards.values()) })
     } catch (e) {
       console.error('Error fetching job cards', e)
     }
@@ -106,9 +160,89 @@ export function StoreProvider({ children }) {
         updated_at: new Date().toISOString(),
       })
       if (error) throw error
+      return { ok: true }
     } catch (e) {
       console.error('Error saving job card', e)
+      return { ok: false, error: e }
     }
+  }
+
+  // Approval / rejection actions only change the status column (and approval metadata locally).
+  // This avoids rewriting multi-megabyte JSONB photo payloads, which caused timeouts and silent failures.
+  async function updateApprovalStatus(action) {
+    const jc = state.jobCards.find((j) => j.id === action.id)
+    if (!jc) return
+    const byRole = action.byRole || role || 'Devaraj'
+    const at = nowIso()
+    const config = {
+      APPROVE_ENTRY: {
+        status: STATUS.APPROVED_FOR_WORK,
+        auditAction: 'ENTRY_APPROVED',
+        note: 'Gate entry approved',
+        approvals: { entryApprovedAt: at, entryApprovedBy: byRole, entryRejectedAt: null, entryRejectedBy: null, entryRejectReason: null },
+      },
+      REJECT_ENTRY: {
+        status: jc.status,
+        auditAction: 'ENTRY_REJECTED',
+        note: action.reason || 'Rejected',
+        approvals: { entryRejectedAt: at, entryRejectedBy: byRole, entryRejectReason: action.reason || 'Rejected' },
+      },
+      APPROVE_PRE_CLOSE: {
+        status: STATUS.PENDING_BILLING,
+        auditAction: 'PRE_CLOSE_APPROVED',
+        note: 'Pre-close approved',
+        approvals: { preCloseApprovedAt: at, preCloseApprovedBy: byRole, preCloseRejectedAt: null, preCloseRejectedBy: null, preCloseRejectReason: null },
+      },
+      REJECT_PRE_CLOSE: {
+        status: STATUS.APPROVED_FOR_WORK,
+        auditAction: 'PRE_CLOSE_REJECTED',
+        note: action.reason || 'Rejected',
+        approvals: { preCloseRejectedAt: at, preCloseRejectedBy: byRole, preCloseRejectReason: action.reason || 'Rejected' },
+      },
+      APPROVE_FULL_CLOSE: {
+        status: STATUS.FULLY_CLOSED,
+        auditAction: 'FULLY_CLOSED',
+        note: 'Job card fully closed',
+        approvals: { fullClosedAt: at, fullClosedBy: byRole },
+        closure: { closedAt: at, closedBy: byRole },
+      },
+    }[action.type]
+    if (!config) return
+
+    const updated = {
+      ...jc,
+      status: config.status,
+      updatedAt: at,
+      audit: [...(jc.audit || []), { at, byRole, action: config.auditAction, note: config.note }],
+      approvals: { ...(jc.approvals || {}), ...config.approvals },
+      ...(config.closure ? { closure: config.closure } : {}),
+    }
+    dispatch({ type: 'PATCH_LOCAL', card: updated })
+
+    const { error } = await supabase
+      .from('job_cards')
+      .update({ status: config.status, updated_at: at })
+      .eq('id', action.id)
+    if (error) {
+      console.error('Error updating approval status', error)
+      alert('Approval could not be saved: ' + (error.message || 'Please try again.'))
+      await fetchJobCards()
+      return
+    }
+    // Persist approval/audit details in JSONB only for small cards, so large cards never time out.
+    if (JSON.stringify(updated).length < 300000) {
+      await saveJobCard(updated)
+    }
+  }
+
+  async function persistDataChange(card) {
+    const res = await saveJobCard(card)
+    if (!res.ok) {
+      alert('Could not save changes: ' + (res.error?.message || 'Please try again.'))
+      await fetchJobCards()
+      return
+    }
+    dispatch({ type: 'PATCH_LOCAL', card })
   }
 
   const value = useMemo(
@@ -144,8 +278,7 @@ export function StoreProvider({ children }) {
               fullClosedBy: null,
             },
           }
-          await saveJobCard(jobCard)
-          await fetchJobCards()
+          await persistDataChange(jobCard)
           return
         }
         if (action.type === 'CREATE_SCAFFOLDING_ENTRY') {
@@ -177,36 +310,12 @@ export function StoreProvider({ children }) {
               fullClosedBy: null,
             },
           }
-          await saveJobCard(jobCard)
-          await fetchJobCards()
+          await persistDataChange(jobCard)
           return
         }
         // ... rest of your existing actions can remain the same
-        if (action.type === 'APPROVE_ENTRY') {
-          const jc = state.jobCards.find((j) => j.id === action.id)
-          if (!jc) return
-          const updated = {
-            ...jc,
-            status: STATUS.APPROVED_FOR_WORK,
-            updatedAt: nowIso(),
-            audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'ENTRY_APPROVED', note: 'Gate entry approved' }],
-            approvals: { ...(jc.approvals || {}), entryApprovedAt: nowIso(), entryApprovedBy: action.byRole || role || 'Devaraj', entryRejectedAt: null, entryRejectedBy: null, entryRejectReason: null },
-          }
-          await saveJobCard(updated)
-          await fetchJobCards()
-          return
-        }
-        if (action.type === 'REJECT_ENTRY') {
-          const jc = state.jobCards.find((j) => j.id === action.id)
-          if (!jc) return
-          const updated = {
-            ...jc,
-            updatedAt: nowIso(),
-            audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'ENTRY_REJECTED', note: action.reason || 'Rejected' }],
-            approvals: { ...(jc.approvals || {}), entryRejectedAt: nowIso(), entryRejectedBy: action.byRole || role || 'Devaraj', entryRejectReason: action.reason || 'Rejected' },
-          }
-          await saveJobCard(updated)
-          await fetchJobCards()
+        if (action.type === 'APPROVE_ENTRY' || action.type === 'REJECT_ENTRY') {
+          await updateApprovalStatus(action)
           return
         }
         if (action.type === 'ADD_TRIP') {
@@ -215,8 +324,7 @@ export function StoreProvider({ children }) {
           const tripNumber = (jc.trips || []).length + 1
           const trip = { id: 't_' + Date.now().toString(36), tripNumber, materialType: action.payload.materialType, movement: action.payload.movement, timestamp: nowIso(), photo: action.payload.photo }
           const updated = { ...jc, updatedAt: nowIso(), trips: [...(jc.trips || []), trip], audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Security', action: 'TRIP_ADDED', note: `Trip #${tripNumber} logged` }] }
-          await saveJobCard(updated)
-          await fetchJobCards()
+          await persistDataChange(updated)
           return
         }
         if (action.type === 'PRE_CLOSE') {
@@ -245,32 +353,18 @@ export function StoreProvider({ children }) {
             },
             audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Security', action: 'PRE_CLOSE_SUBMITTED', note: 'Pre-close submitted' }],
           }
-          await saveJobCard(updated)
-          await fetchJobCards()
+          await persistDataChange(updated)
           return
         }
-        if (action.type === 'APPROVE_PRE_CLOSE') {
-          const jc = state.jobCards.find((j) => j.id === action.id)
-          if (!jc) return
-          const updated = { ...jc, status: STATUS.PENDING_BILLING, updatedAt: nowIso(), audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'PRE_CLOSE_APPROVED', note: 'Pre-close approved' }], approvals: { ...(jc.approvals || {}), preCloseApprovedAt: nowIso(), preCloseApprovedBy: action.byRole || role || 'Devaraj', preCloseRejectedAt: null, preCloseRejectedBy: null, preCloseRejectReason: null } }
-          await saveJobCard(updated)
-          await fetchJobCards()
-          return
-        }
-        if (action.type === 'REJECT_PRE_CLOSE') {
-          const jc = state.jobCards.find((j) => j.id === action.id)
-          if (!jc) return
-          const updated = { ...jc, status: STATUS.APPROVED_FOR_WORK, updatedAt: nowIso(), audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'PRE_CLOSE_REJECTED', note: action.reason || 'Rejected' }], approvals: { ...(jc.approvals || {}), preCloseRejectedAt: nowIso(), preCloseRejectedBy: action.byRole || role || 'Devaraj', preCloseRejectReason: action.reason || 'Rejected' } }
-          await saveJobCard(updated)
-          await fetchJobCards()
+        if (action.type === 'APPROVE_PRE_CLOSE' || action.type === 'REJECT_PRE_CLOSE') {
+          await updateApprovalStatus(action)
           return
         }
         if (action.type === 'SUBMIT_BILLING') {
           const jc = state.jobCards.find((j) => j.id === action.id)
           if (!jc) return
           const updated = { ...jc, status: STATUS.PENDING_FULL_CLOSE_APPROVAL, updatedAt: nowIso(), billing: { billReceived: action.payload.billReceived, invoiceNumber: action.payload.invoiceNumber, billAmount: action.payload.billAmount, inwardChecked: action.payload.inwardChecked, inwardEntry: action.payload.inwardEntry, xeroxPhoto: action.payload.xeroxPhoto, submittedAt: nowIso(), submittedBy: action.byRole || role || 'Sharath' }, audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Sharath', action: 'BILL_SUBMITTED', note: 'Bill submitted' }] }
-          await saveJobCard(updated)
-          await fetchJobCards()
+          await persistDataChange(updated)
           return
         }
         if (action.type === 'UPDATE_BILLING') {
@@ -303,16 +397,11 @@ export function StoreProvider({ children }) {
             },
             audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'BILL_EDITED', note: changes.length ? changes.map(c => `${c.field}: ${c.from} -> ${c.to}`).join(', ') : 'Bill details updated' }],
           }
-          await saveJobCard(updated)
-          await fetchJobCards()
+          await persistDataChange(updated)
           return
         }
         if (action.type === 'APPROVE_FULL_CLOSE') {
-          const jc = state.jobCards.find((j) => j.id === action.id)
-          if (!jc) return
-          const updated = { ...jc, status: STATUS.FULLY_CLOSED, updatedAt: nowIso(), closure: { closedAt: nowIso(), closedBy: action.byRole || role || 'Devaraj' }, audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'FULLY_CLOSED', note: 'Job card fully closed' }] }
-          await saveJobCard(updated)
-          await fetchJobCards()
+          await updateApprovalStatus(action)
           return
         }
       },

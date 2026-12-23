@@ -9,6 +9,29 @@ function formatWatermark() {
   return `${date} ${time}`
 }
 
+// Resize and compress photos before storing them in the database.
+// Large base64 images previously caused multi-megabyte job card rows and save timeouts.
+const MAX_PHOTO_DIMENSION = 1024
+const PHOTO_QUALITY = 0.6
+
+function renderWatermarked(source, srcW, srcH, text) {
+  const scale = Math.min(1, MAX_PHOTO_DIMENSION / Math.max(srcW || 1, srcH || 1))
+  const w = Math.max(1, Math.round(srcW * scale))
+  const h = Math.max(1, Math.round(srcH * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(source, 0, 0, w, h)
+  const barH = Math.max(28, Math.round(40 * scale))
+  ctx.fillStyle = 'rgba(8, 17, 31, 0.6)'
+  ctx.fillRect(0, h - barH, w, barH)
+  ctx.fillStyle = '#fff'
+  ctx.font = `bold ${Math.max(13, Math.round(18 * scale))}px Inter, system-ui`
+  ctx.fillText(text, Math.round(16 * scale), h - Math.round(14 * scale))
+  return canvas.toDataURL('image/jpeg', PHOTO_QUALITY)
+}
+
 export default function CameraModal({ open, onClose, onCapture, title = 'Capture Live Photo' }) {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
@@ -59,22 +82,10 @@ export default function CameraModal({ open, onClose, onCapture, title = 'Capture
 
   function takePhoto() {
     const video = videoRef.current
-    const canvas = canvasRef.current
-    if (!video || !canvas) return
+    if (!video) return
     const w = video.videoWidth || 1280
     const h = video.videoHeight || 720
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    ctx.drawImage(video, 0, 0, w, h)
-    // watermark
-    const pad = 16
-    ctx.fillStyle = 'rgba(8, 17, 31, 0.6)'
-    ctx.fillRect(0, h - 40, w, 40)
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 18px Inter, system-ui'
-    ctx.fillText(watermark, pad, h - 14)
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
+    const dataUrl = renderWatermarked(video, w, h, watermark)
     setCaptured({ dataUrl, timestamp: new Date().toISOString() })
   }
 
@@ -95,21 +106,7 @@ export default function CameraModal({ open, onClose, onCapture, title = 'Capture
     reader.onload = () => {
       const img = new Image()
       img.onload = () => {
-        const canvas = document.createElement('canvas')
-        const w = img.width
-        const h = img.height
-        canvas.width = w
-        canvas.height = h
-        const ctx = canvas.getContext('2d')
-        ctx.drawImage(img, 0, 0, w, h)
-        const pad = 16
-        const wm = formatWatermark()
-        ctx.fillStyle = 'rgba(8, 17, 31, 0.6)'
-        ctx.fillRect(0, h - 40, w, 40)
-        ctx.fillStyle = '#fff'
-        ctx.font = 'bold 18px Inter, system-ui'
-        ctx.fillText(wm, pad, h - 14)
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
+        const dataUrl = renderWatermarked(img, img.width, img.height, formatWatermark())
         setCaptured({ dataUrl, timestamp: new Date().toISOString() })
       }
       img.src = reader.result
