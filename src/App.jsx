@@ -1203,16 +1203,10 @@ export default function App() {
               </div>
               <div className="flex items-center gap-2">
                 {role === 'Admin' && (
-                  <>
-                    <button onClick={() => (adminEditing ? setAdminEditing(false) : startAdminEdit(activeJC))} className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50">
-                      <Pencil className="h-4 w-4" />
-                      {adminEditing ? 'Cancel Edit' : 'Edit'}
-                    </button>
-                    <button onClick={() => deleteJobCard(activeJC)} className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100">
-                      <Trash2 className="h-4 w-4" />
-                      Delete
-                    </button>
-                  </>
+                  <button onClick={() => (adminEditing ? setAdminEditing(false) : startAdminEdit(activeJC))} className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50">
+                    <Pencil className="h-4 w-4" />
+                    {adminEditing ? 'Cancel Edit' : 'Edit'}
+                  </button>
                 )}
                 <button onClick={() => setView(activeJC.category === 'scaffolding' ? 'scaffolding' : 'list')} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100">
                   Back to list
@@ -1833,6 +1827,15 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+
+                {role === 'Admin' && (
+                  <div className="rounded-3xl border border-rose-200 bg-rose-50/60 p-4">
+                    <button onClick={() => deleteJobCard(activeJC)} className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-500">
+                      <Trash2 className="h-4 w-4" />
+                      Delete Job Card
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
