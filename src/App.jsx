@@ -495,6 +495,8 @@ export default function App() {
   }
 
   const [historySearch, setHistorySearch] = useState({ vehicleNumber: '', date: '' })
+  const [reportFrom, setReportFrom] = useState('')
+  const [reportTo, setReportTo] = useState('')
 
   const queue = useMemo(() => {
     return state.jobCards.filter((jc) => (jc.category || 'vehicle') === 'vehicle')
@@ -524,6 +526,117 @@ export default function App() {
       return matchVN && matchDate
     })
   }, [state.jobCards, historySearch])
+
+  function toDateKey(iso) {
+    if (!iso) return ''
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${y}-${m}-${day}`
+  }
+
+  function formatDateOnly(iso) {
+    if (!iso) return '-'
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return '-'
+    return d.toLocaleDateString()
+  }
+
+  function generateBillReportPdf() {
+    if (!reportFrom || !reportTo) {
+      alert('Please select From and To dates for the report.')
+      return
+    }
+    if (reportFrom > reportTo) {
+      alert('From date cannot be after To date.')
+      return
+    }
+    const rows = state.jobCards
+      .filter((jc) => (jc.category || 'vehicle') === 'vehicle')
+      .filter((jc) => jc.billing?.submittedAt)
+      .filter((jc) => {
+        const k = toDateKey(jc.billing.submittedAt)
+        return k >= reportFrom && k <= reportTo
+      })
+      .sort((a, b) => new Date(a.billing.submittedAt) - new Date(b.billing.submittedAt))
+
+    if (rows.length === 0) {
+      alert('No bill-received vehicle records found for the selected date range.')
+      return
+    }
+
+    const esc = (v) => String(v ?? '-')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+
+    const body = rows.map((jc, i) => {
+      const isJcb = (jc.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
+      const inTime = jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'
+      const outTime = jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'
+      return `<tr>
+        <td>${i + 1}</td>
+        <td>${esc(formatDateOnly(jc.billing?.submittedAt))}</td>
+        <td>${esc(jc.gateEntry?.vehicleNumber)}</td>
+        <td>${esc(jc.gateEntry?.vehicleType)}</td>
+        <td>${esc(jc.gateEntry?.vendorName)}</td>
+        <td style="text-align:center">${esc((jc.trips || []).length)}</td>
+        <td>${esc(isJcb ? inTime : (jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'))}</td>
+        <td>${esc(isJcb ? outTime : (jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'))}</td>
+      </tr>`
+    }).join('')
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Bill Received Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    .meta { margin: 0 0 16px; color: #444; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #999; padding: 6px 8px; vertical-align: top; }
+    th { background: #f3f4f6; text-align: left; }
+    .foot { margin-top: 12px; font-size: 12px; color: #444; }
+    @media print { body { margin: 10mm; } }
+  </style>
+</head>
+<body>
+  <h1>Vehicle Bill Received Report</h1>
+  <p class="meta">Period: ${esc(reportFrom)} to ${esc(reportTo)} &nbsp;|&nbsp; Generated: ${esc(new Date().toLocaleString())}</p>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Date (Bill Received)</th>
+        <th>Vehicle Number</th>
+        <th>Vehicle Type</th>
+        <th>Vendor Name</th>
+        <th>No. of Trips</th>
+        <th>In Time</th>
+        <th>Out Time</th>
+      </tr>
+    </thead>
+    <tbody>${body}</tbody>
+  </table>
+  <p class="foot">Total records: ${rows.length}</p>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`
+
+    const w = window.open('', '_blank')
+    if (!w) {
+      alert('Popup blocked. Please allow popups to generate the PDF report.')
+      return
+    }
+    w.document.open()
+    w.document.write(html)
+    w.document.close()
+  }
 
   return (
     <div className="min-h-screen">
@@ -797,6 +910,29 @@ export default function App() {
               </Field>
               <div className="flex items-end">
                 <button onClick={() => setHistorySearch({ vehicleNumber: '', date: '' })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50">Clear Filters</button>
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-white/80 bg-white/80 p-4 shadow-card">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="font-medium text-slate-900">Bill Received Report (PDF)</p>
+                  <p className="text-sm text-slate-500">Select date range (based on bill received/submitted date). JCB includes In &amp; Out time.</p>
+                </div>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Field label="From Date">
+                  <Input type="date" value={reportFrom} onChange={(e) => setReportFrom(e.target.value)} />
+                </Field>
+                <Field label="To Date">
+                  <Input type="date" value={reportTo} onChange={(e) => setReportTo(e.target.value)} />
+                </Field>
+                <div className="flex items-end">
+                  <button onClick={generateBillReportPdf} className="flex w-full items-center justify-center gap-2 rounded-xl bg-ink-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-ink-900">
+                    <FileText className="h-4 w-4" />
+                    Generate PDF Report
+                  </button>
+                </div>
               </div>
             </div>
             {historyCards.length === 0 ? (
