@@ -26,6 +26,8 @@ import {
   BookOpen,
   LogOut,
   Crown,
+  Trash2,
+  Pencil,
 } from 'lucide-react'
 
 function StatusPill({ status }) {
@@ -111,6 +113,8 @@ export default function App() {
   const [preCloseForm, setPreCloseForm] = useState({ workDetails: '', outTime: new Date().toISOString() })
   const [exitPhoto, setExitPhoto] = useState(null)
   const [preCloseEdit, setPreCloseEdit] = useState({ workingHours: '', tripCount: '' })
+  const [adminEditing, setAdminEditing] = useState(false)
+  const [adminForm, setAdminForm] = useState(null)
 
   // Billing
   const [billForm, setBillForm] = useState({ billReceived: 'Yes', invoiceNumber: '', billAmount: '', inwardChecked: false, inwardEntry: '' })
@@ -142,6 +146,8 @@ export default function App() {
   })
 
   const activeJC = useMemo(() => state.jobCards.find((j) => j.id === activeId) || null, [state.jobCards, activeId])
+
+  useEffect(() => { setAdminEditing(false) }, [activeJC?.id])
 
   useEffect(() => {
     if (activeJC?.billing && (role === 'Devaraj' || role === 'Admin')) {
@@ -409,6 +415,84 @@ export default function App() {
         tripCountOverride: preCloseEdit.tripCount,
       },
     })
+  }
+
+  function startAdminEdit(jc) {
+    setAdminEditing(true)
+    setAdminForm({
+      vehicleNumber: jc.gateEntry?.vehicleNumber || '',
+      vehicleType: jc.gateEntry?.vehicleType || 'Tractor',
+      vendorName: jc.gateEntry?.vendorName || '',
+      driverName: jc.gateEntry?.driverName || '',
+      driverPhone: jc.gateEntry?.driverPhone || '',
+      requesterName: jc.gateEntry?.requesterName || '',
+      location: jc.gateEntry?.location || '',
+      inTime: jc.gateEntry?.inTime ? new Date(jc.gateEntry.inTime).toISOString().slice(0,16) : '',
+      outTime: jc.preClose?.outTime ? new Date(jc.preClose.outTime).toISOString().slice(0,16) : '',
+      workDetails: jc.preClose?.workDetails || '',
+      workingHours: jc.preClose?.workingHours || '',
+      tripCountOverride: jc.preClose?.tripCountOverride ?? (jc.trips || []).length,
+      billReceived: jc.billing?.billReceived || 'Yes',
+      invoiceNumber: jc.billing?.invoiceNumber || '',
+      billAmount: jc.billing?.billAmount ?? '',
+      inwardChecked: !!jc.billing?.inwardChecked,
+      inwardEntry: jc.billing?.inwardEntry || '',
+      // scaffolding
+      inDate: jc.gateEntry?.inDate || '',
+      outDate: jc.gateEntry?.outDate || '',
+      vendorPhone: jc.gateEntry?.vendorPhone || '',
+      entryQuantity: jc.gateEntry?.entryQuantity ?? '',
+      exitQuantity: jc.gateEntry?.exitQuantity ?? '',
+    })
+  }
+
+  function saveAdminEdit(jc) {
+    if (!adminForm) return
+    const payload = {
+      gateEntry: {
+        vehicleNumber: adminForm.vehicleNumber,
+        vehicleType: adminForm.vehicleType,
+        vendorName: adminForm.vendorName,
+        driverName: adminForm.driverName,
+        driverPhone: adminForm.driverPhone,
+        requesterName: adminForm.requesterName,
+        location: adminForm.location,
+        inTime: adminForm.inTime ? new Date(adminForm.inTime).toISOString() : jc.gateEntry?.inTime,
+        inDate: adminForm.inDate || jc.gateEntry?.inDate,
+        outDate: adminForm.outDate || jc.gateEntry?.outDate,
+        vendorPhone: adminForm.vendorPhone || jc.gateEntry?.vendorPhone,
+        entryQuantity: adminForm.entryQuantity === '' ? jc.gateEntry?.entryQuantity : Number(adminForm.entryQuantity),
+        exitQuantity: adminForm.exitQuantity === '' ? jc.gateEntry?.exitQuantity : Number(adminForm.exitQuantity),
+      },
+      preClose: jc.preClose ? {
+        outTime: adminForm.outTime ? new Date(adminForm.outTime).toISOString() : jc.preClose?.outTime,
+        workDetails: adminForm.workDetails,
+        workingHours: adminForm.workingHours,
+        tripCountOverride: adminForm.tripCountOverride,
+      } : (adminForm.outTime || adminForm.workDetails || adminForm.workingHours ? {
+        outTime: adminForm.outTime ? new Date(adminForm.outTime).toISOString() : null,
+        workDetails: adminForm.workDetails,
+        workingHours: adminForm.workingHours,
+        tripCountOverride: adminForm.tripCountOverride,
+      } : null),
+      billing: jc.billing ? {
+        billReceived: adminForm.billReceived,
+        invoiceNumber: adminForm.invoiceNumber,
+        billAmount: adminForm.billAmount,
+        inwardChecked: adminForm.inwardChecked,
+        inwardEntry: adminForm.inwardEntry,
+      } : jc.billing,
+    }
+    dispatch({ type: 'ADMIN_UPDATE_JOB_CARD', id: jc.id, byRole: role, payload, note: 'Job card edited by admin' })
+    setAdminEditing(false)
+  }
+
+  function deleteJobCard(jc) {
+    if (role !== 'Admin') return
+    const ok = window.confirm(`Delete job card ${jc.gateEntry?.vehicleNumber || jc.gateEntry?.itemDescription || jc.id}? This cannot be undone.`)
+    if (!ok) return
+    dispatch({ type: 'DELETE_JOB_CARD', id: jc.id })
+    setView(jc.category === 'scaffolding' ? 'scaffolding' : 'list')
   }
 
   function rejectPreClose(id) {
@@ -1117,14 +1201,71 @@ export default function App() {
                     : `${activeJC.gateEntry?.vehicleType} • ${activeJC.gateEntry?.vendorName} • ${activeJC.gateEntry?.location}`}
                 </p>
               </div>
-              <button onClick={() => setView(activeJC.category === 'scaffolding' ? 'scaffolding' : 'list')} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100">
-                Back to list
-              </button>
+              <div className="flex items-center gap-2">
+                {role === 'Admin' && (
+                  <>
+                    <button onClick={() => (adminEditing ? setAdminEditing(false) : startAdminEdit(activeJC))} className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50">
+                      <Pencil className="h-4 w-4" />
+                      {adminEditing ? 'Cancel Edit' : 'Edit'}
+                    </button>
+                    <button onClick={() => deleteJobCard(activeJC)} className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-100">
+                      <Trash2 className="h-4 w-4" />
+                      Delete
+                    </button>
+                  </>
+                )}
+                <button onClick={() => setView(activeJC.category === 'scaffolding' ? 'scaffolding' : 'list')} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100">
+                  Back to list
+                </button>
+              </div>
             </div>
 
             <div className="rounded-3xl border border-white/80 bg-white/80 p-4 shadow-card sm:p-6">
               <ProgressStepper status={activeJC.status} />
             </div>
+
+            {role === 'Admin' && adminEditing && adminForm && (
+              <div className="rounded-3xl border border-amber-200 bg-amber-50/70 p-6 shadow-card">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-medium text-slate-900">Admin Edit Job Card</p>
+                    <p className="text-sm text-slate-500">Edit entry, pre-close, and billing details. Save to apply.</p>
+                  </div>
+                  <button onClick={() => saveAdminEdit(activeJC)} className="rounded-full bg-ink-950 px-5 py-2 text-sm font-semibold text-white hover:bg-ink-900">Save Changes</button>
+                </div>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Field label="Vehicle/Item Number"><Input value={adminForm.vehicleNumber} onChange={(e) => setAdminForm({ ...adminForm, vehicleNumber: e.target.value.toUpperCase() })} /></Field>
+                  <Field label="Vehicle Type"><Select value={adminForm.vehicleType} onChange={(e) => setAdminForm({ ...adminForm, vehicleType: e.target.value })}>{vehicleTypes.map((v) => <option key={v} value={v}>{v}</option>)}<option value="Scaffolding">Scaffolding</option></Select></Field>
+                  <Field label="Vendor Name"><Input value={adminForm.vendorName} onChange={(e) => setAdminForm({ ...adminForm, vendorName: e.target.value })} /></Field>
+                  <Field label="Driver Name"><Input value={adminForm.driverName} onChange={(e) => setAdminForm({ ...adminForm, driverName: e.target.value })} /></Field>
+                  <Field label="Driver Phone"><Input value={adminForm.driverPhone} onChange={(e) => setAdminForm({ ...adminForm, driverPhone: e.target.value })} /></Field>
+                  <Field label="Requester Name"><Input value={adminForm.requesterName} onChange={(e) => setAdminForm({ ...adminForm, requesterName: e.target.value })} /></Field>
+                  <Field label="Location"><Input value={adminForm.location} onChange={(e) => setAdminForm({ ...adminForm, location: e.target.value })} /></Field>
+                  <Field label="IN Time"><Input type="datetime-local" value={adminForm.inTime} onChange={(e) => setAdminForm({ ...adminForm, inTime: e.target.value })} /></Field>
+                  <Field label="OUT Time"><Input type="datetime-local" value={adminForm.outTime} onChange={(e) => setAdminForm({ ...adminForm, outTime: e.target.value })} /></Field>
+                  <Field label="Work Details"><Input value={adminForm.workDetails} onChange={(e) => setAdminForm({ ...adminForm, workDetails: e.target.value })} /></Field>
+                  <Field label="JCB Working Hours"><Input value={adminForm.workingHours} onChange={(e) => setAdminForm({ ...adminForm, workingHours: e.target.value })} placeholder="e.g. 5h 30m" /></Field>
+                  <Field label="No. of Trips (override)"><Input type="number" min="0" value={adminForm.tripCountOverride} onChange={(e) => setAdminForm({ ...adminForm, tripCountOverride: e.target.value })} /></Field>
+                  <Field label="Bill Received"><Select value={adminForm.billReceived} onChange={(e) => setAdminForm({ ...adminForm, billReceived: e.target.value })}><option value="Yes">Yes</option><option value="No">No</option></Select></Field>
+                  <Field label="Invoice Number"><Input value={adminForm.invoiceNumber} onChange={(e) => setAdminForm({ ...adminForm, invoiceNumber: e.target.value })} /></Field>
+                  <Field label="Bill Amount"><Input type="number" value={adminForm.billAmount} onChange={(e) => setAdminForm({ ...adminForm, billAmount: e.target.value })} /></Field>
+                  <Field label="Inward Entry"><Input value={adminForm.inwardEntry} onChange={(e) => setAdminForm({ ...adminForm, inwardEntry: e.target.value })} /></Field>
+                  <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
+                    <input type="checkbox" checked={adminForm.inwardChecked} onChange={(e) => setAdminForm({ ...adminForm, inwardChecked: e.target.checked })} className="h-4 w-4 rounded border-slate-300" />
+                    Cross-Checked with Inward Book
+                  </label>
+                  {activeJC.category === 'scaffolding' && (
+                    <>
+                      <Field label="Scaffolding In Date"><Input type="date" value={adminForm.inDate} onChange={(e) => setAdminForm({ ...adminForm, inDate: e.target.value })} /></Field>
+                      <Field label="Scaffolding Out Date"><Input type="date" value={adminForm.outDate} onChange={(e) => setAdminForm({ ...adminForm, outDate: e.target.value })} /></Field>
+                      <Field label="Vendor Phone"><Input value={adminForm.vendorPhone} onChange={(e) => setAdminForm({ ...adminForm, vendorPhone: e.target.value })} /></Field>
+                      <Field label="Entry Quantity (total)"><Input type="number" min="0" value={adminForm.entryQuantity} onChange={(e) => setAdminForm({ ...adminForm, entryQuantity: e.target.value })} /></Field>
+                      <Field label="Exit Quantity (total)"><Input type="number" min="0" value={adminForm.exitQuantity} onChange={(e) => setAdminForm({ ...adminForm, exitQuantity: e.target.value })} /></Field>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
               <div className="flex flex-col gap-6">

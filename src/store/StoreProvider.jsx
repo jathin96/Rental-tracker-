@@ -444,6 +444,33 @@ export function StoreProvider({ children }) {
           await persistDataChange(updated)
           return
         }
+        if (action.type === 'DELETE_JOB_CARD') {
+          const id = action.id
+          const { error } = await supabase.from('job_cards').delete().eq('id', id)
+          if (error) {
+            console.error('Error deleting job card', error)
+            alert('Could not delete job card: ' + (error.message || 'Please try again.'))
+            return
+          }
+          dispatch({ type: 'REMOVE_CARD', id })
+          return
+        }
+        if (action.type === 'ADMIN_UPDATE_JOB_CARD') {
+          const jc = state.jobCards.find((j) => j.id === action.id)
+          if (!jc) return
+          const p = action.payload || {}
+          const updated = {
+            ...jc,
+            ...p,
+            gateEntry: { ...(jc.gateEntry || {}), ...(p.gateEntry || {}) },
+            preClose: p.preClose ? { ...(jc.preClose || {}), ...(p.preClose || {}) } : jc.preClose,
+            billing: p.billing ? { ...(jc.billing || {}), ...(p.billing || {}) } : jc.billing,
+            updatedAt: nowIso(),
+            audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Admin', action: 'ADMIN_EDITED', note: action.note || 'Job card edited by admin' }],
+          }
+          await persistDataChange(updated)
+          return
+        }
         if (action.type === 'APPROVE_FULL_CLOSE') {
           await updateApprovalStatus(action)
           return
