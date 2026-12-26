@@ -555,15 +555,15 @@ export default function App() {
     }
     const rows = state.jobCards
       .filter((jc) => (jc.category || 'vehicle') === 'vehicle')
-      .filter((jc) => jc.billing?.submittedAt)
+      .filter((jc) => jc.approvals?.entryApprovedBy === 'Devaraj')
       .filter((jc) => {
-        const k = toDateKey(jc.billing.submittedAt)
+        const k = toDateKey(jc.gateEntry?.inTime)
         return k >= reportFrom && k <= reportTo
       })
-      .sort((a, b) => new Date(a.billing.submittedAt) - new Date(b.billing.submittedAt))
+      .sort((a, b) => new Date(a.gateEntry?.inTime || 0) - new Date(b.gateEntry?.inTime || 0))
 
     if (rows.length === 0) {
-      alert('No bill-received vehicle records found for the selected date range.')
+      alert('No Devaraj-approved vehicle entries found for the selected date range.')
       return
     }
 
@@ -579,12 +579,12 @@ export default function App() {
       const outTime = jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'
       return `<tr>
         <td>${i + 1}</td>
-        <td>${esc(formatDateOnly(jc.billing?.submittedAt))}</td>
+        <td>${esc(formatDateOnly(jc.gateEntry?.inTime))}</td>
         <td>${esc(jc.gateEntry?.vehicleNumber)}</td>
         <td>${esc(jc.gateEntry?.vehicleType)}</td>
         <td>${esc(jc.gateEntry?.vendorName)}</td>
         <td style="text-align:center">${esc((jc.trips || []).length)}</td>
-        <td>${esc(isJcb ? inTime : (jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'))}</td>
+        <td>${esc(inTime)}</td>
         <td>${esc(isJcb ? outTime : (jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'))}</td>
       </tr>`
     }).join('')
@@ -593,7 +593,7 @@ export default function App() {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Bill Received Report</title>
+  <title>Devaraj Approved Vehicle Report</title>
   <style>
     body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
     h1 { margin: 0 0 4px; font-size: 22px; }
@@ -606,13 +606,13 @@ export default function App() {
   </style>
 </head>
 <body>
-  <h1>Vehicle Bill Received Report</h1>
-  <p class="meta">Period: ${esc(reportFrom)} to ${esc(reportTo)} &nbsp;|&nbsp; Generated: ${esc(new Date().toLocaleString())}</p>
+  <h1>Vehicle Entry Report (Approved by Devaraj)</h1>
+  <p class="meta">Period (Entry Date): ${esc(reportFrom)} to ${esc(reportTo)} &nbsp;|&nbsp; Generated: ${esc(new Date().toLocaleString())}</p>
   <table>
     <thead>
       <tr>
         <th>#</th>
-        <th>Date (Bill Received)</th>
+        <th>Date</th>
         <th>Vehicle Number</th>
         <th>Vehicle Type</th>
         <th>Vendor Name</th>
@@ -623,7 +623,7 @@ export default function App() {
     </thead>
     <tbody>${body}</tbody>
   </table>
-  <p class="foot">Total records: ${rows.length}</p>
+  <p class="foot">Total records: ${rows.length} &nbsp;|&nbsp; Note: JCB rows include In Time &amp; Out Time.</p>
   <script>window.onload = function(){ window.print(); };</script>
 </body>
 </html>`
@@ -916,8 +916,8 @@ export default function App() {
             <div className="rounded-3xl border border-white/80 bg-white/80 p-4 shadow-card">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                  <p className="font-medium text-slate-900">Bill Received Report (PDF)</p>
-                  <p className="text-sm text-slate-500">Select date range (based on bill received/submitted date). JCB includes In &amp; Out time.</p>
+                  <p className="font-medium text-slate-900">Vehicle Entry Report (PDF)</p>
+                  <p className="text-sm text-slate-500">Select date range by entry date. Shows internal team entries approved by Devaraj (includes Date, Vehicle No, Vendor, Trips; JCB includes In &amp; Out time).</p>
                 </div>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
