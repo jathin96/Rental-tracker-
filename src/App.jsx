@@ -110,6 +110,7 @@ export default function App() {
   // Pre-close
   const [preCloseForm, setPreCloseForm] = useState({ workDetails: '', outTime: new Date().toISOString() })
   const [exitPhoto, setExitPhoto] = useState(null)
+  const [preCloseEdit, setPreCloseEdit] = useState({ workingHours: '', tripCount: '' })
 
   // Billing
   const [billForm, setBillForm] = useState({ billReceived: 'Yes', invoiceNumber: '', billAmount: '', inwardChecked: false, inwardEntry: '' })
@@ -169,7 +170,24 @@ export default function App() {
       })
       setExitPhoto(null)
     }
-  }, [activeJC?.id, activeJC?.billing, role, activeJC?.category, activeJC?.gateEntry?.outDate, activeJC?.gateEntry?.exitQuantity])
+    if (activeJC?.preClose) {
+      const inIso = activeJC.gateEntry?.inTime
+      const outIso = activeJC.preClose?.outTime
+      let computed = ''
+      if (inIso && outIso) {
+        const a = new Date(inIso)
+        const b = new Date(outIso)
+        if (!Number.isNaN(a.getTime()) && !Number.isNaN(b.getTime()) && b >= a) {
+          const mins = Math.round((b - a) / 60000)
+          computed = `${Math.floor(mins / 60)}h ${mins % 60}m`
+        }
+      }
+      setPreCloseEdit({
+        workingHours: activeJC.preClose?.workingHours ?? computed,
+        tripCount: activeJC.preClose?.tripCountOverride ?? (activeJC.trips || []).length,
+      })
+    }
+  }, [activeJC?.id, activeJC?.billing, role, activeJC?.category, activeJC?.gateEntry?.outDate, activeJC?.gateEntry?.exitQuantity, activeJC?.preClose, activeJC?.gateEntry?.inTime, activeJC?.trips?.length])
 
   function openCamera(title, onCapture) {
     setCamera({ open: true, title, onCapture })
@@ -588,14 +606,17 @@ export default function App() {
       const isJcb = (jc.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
       const inTime = jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'
       const outTime = jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'
-      const workingHours = isJcb ? calcWorkingHours(jc.gateEntry?.inTime, jc.preClose?.outTime) : '-'
+      const workingHours = isJcb ? (jc.preClose?.workingHours || calcWorkingHours(jc.gateEntry?.inTime, jc.preClose?.outTime)) : '-'
+      const tripCount = (jc.preClose?.tripCountOverride !== undefined && jc.preClose?.tripCountOverride !== '' && jc.preClose?.tripCountOverride !== null)
+        ? jc.preClose.tripCountOverride
+        : (jc.trips || []).length
       return `<tr>
         <td>${i + 1}</td>
         <td>${esc(formatDateOnly(jc.gateEntry?.inTime))}</td>
         <td>${esc(jc.gateEntry?.vehicleNumber)}</td>
         <td>${esc(jc.gateEntry?.vehicleType)}</td>
         <td>${esc(jc.gateEntry?.vendorName)}</td>
-        <td style="text-align:center">${esc((jc.trips || []).length)}</td>
+        <td style="text-align:center">${esc(tripCount)}</td>
         <td>${esc(inTime)}</td>
         <td>${esc(outTime)}</td>
         <td style="text-align:center">${esc(workingHours)}</td>
@@ -1338,7 +1359,38 @@ export default function App() {
                       <UserCog class="h-5 w-5 text-violet-700" />
                       <p class="font-medium text-slate-900">Stage 4: Pre-Close Approval</p>
                     </div>
-                    <p class="mt-1 text-sm text-slate-600">Inspect trips, photos, exit time and totals before approving.</p>
+                    <p class="mt-1 text-sm text-slate-600">Inspect trips, photos, exit time and totals before approving. You can edit JCB working hours / trip count before approval.</p>
+
+                    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                      <div class="rounded-2xl bg-white/80 p-4 ring-1 ring-violet-100">
+                        <p class="text-xs text-slate-500">IN Time</p>
+                        <p class="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.gateEntry?.inTime)}</p>
+                      </div>
+                      <div class="rounded-2xl bg-white/80 p-4 ring-1 ring-violet-100">
+                        <p class="text-xs text-slate-500">OUT Time</p>
+                        <p class="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose?.outTime)}</p>
+                      </div>
+
+                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
+                        <Field label="JCB Working Hours (editable)">
+                          <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                        </Field>
+                      ) : (
+                        <Field label="No. of Trips (editable)">
+                          <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
+                        </Field>
+                      )}
+
+                      <div class="flex items-end">
+                        <button
+                          onClick={() => dispatch({ type: 'UPDATE_PRE_CLOSE_DETAILS', id: activeJC.id, byRole: role, payload: { workingHours: preCloseEdit.workingHours, tripCountOverride: preCloseEdit.tripCount } })}
+                          class="w-full rounded-xl border border-violet-200 bg-white px-4 py-2.5 text-sm font-semibold text-violet-700 transition hover:bg-violet-50"
+                        >
+                          Save Details
+                        </button>
+                      </div>
+                    </div>
+
                     <div class="mt-4 flex flex-wrap gap-2">
                       <button onClick={() => approvePreClose(activeJC.id)} class="flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400">
                         <CheckCircle2 class="h-4 w-4" />

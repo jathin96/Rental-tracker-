@@ -419,6 +419,24 @@ export function StoreProvider({ children }) {
           await persistDataChange(updated)
           return
         }
+        if (action.type === 'UPDATE_PRE_CLOSE_DETAILS') {
+          const jc = state.jobCards.find((j) => j.id === action.id)
+          if (!jc) return
+          const updated = {
+            ...jc,
+            updatedAt: nowIso(),
+            preClose: {
+              ...(jc.preClose || {}),
+              workingHours: action.payload.workingHours ?? jc.preClose?.workingHours ?? '',
+              tripCountOverride: action.payload.tripCountOverride ?? jc.preClose?.tripCountOverride ?? '',
+              editedBy: action.byRole || role || 'Devaraj',
+              editedAt: nowIso(),
+            },
+            audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Devaraj', action: 'PRE_CLOSE_EDITED', note: `Pre-close details updated (working hours: ${action.payload.workingHours ?? '-'}, trips: ${action.payload.tripCountOverride ?? '-'})` }],
+          }
+          await persistDataChange(updated)
+          return
+        }
         if (action.type === 'APPROVE_FULL_CLOSE') {
           await updateApprovalStatus(action)
           return
