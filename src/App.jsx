@@ -544,6 +544,17 @@ export default function App() {
     return d.toLocaleDateString()
   }
 
+  function calcWorkingHours(inIso, outIso) {
+    if (!inIso || !outIso) return '-'
+    const a = new Date(inIso)
+    const b = new Date(outIso)
+    if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b < a) return '-'
+    const mins = Math.round((b - a) / 60000)
+    const hrs = Math.floor(mins / 60)
+    const rem = mins % 60
+    return `${hrs}h ${rem}m`
+  }
+
   function generateBillReportPdf() {
     if (!reportFrom || !reportTo) {
       alert('Please select From and To dates for the report.')
@@ -577,6 +588,7 @@ export default function App() {
       const isJcb = (jc.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
       const inTime = jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'
       const outTime = jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'
+      const workingHours = isJcb ? calcWorkingHours(jc.gateEntry?.inTime, jc.preClose?.outTime) : '-'
       return `<tr>
         <td>${i + 1}</td>
         <td>${esc(formatDateOnly(jc.gateEntry?.inTime))}</td>
@@ -585,7 +597,8 @@ export default function App() {
         <td>${esc(jc.gateEntry?.vendorName)}</td>
         <td style="text-align:center">${esc((jc.trips || []).length)}</td>
         <td>${esc(inTime)}</td>
-        <td>${esc(isJcb ? outTime : (jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'))}</td>
+        <td>${esc(outTime)}</td>
+        <td style="text-align:center">${esc(workingHours)}</td>
       </tr>`
     }).join('')
 
@@ -619,11 +632,12 @@ export default function App() {
         <th>No. of Trips</th>
         <th>In Time</th>
         <th>Out Time</th>
+        <th>JCB Working Hours</th>
       </tr>
     </thead>
     <tbody>${body}</tbody>
   </table>
-  <p class="foot">Total records: ${rows.length} &nbsp;|&nbsp; Note: JCB rows include In Time &amp; Out Time.</p>
+  <p class="foot">Total records: ${rows.length} &nbsp;|&nbsp; Note: JCB rows include In Time, Out Time and Working Hours.</p>
   <script>window.onload = function(){ window.print(); };</script>
 </body>
 </html>`
@@ -917,7 +931,7 @@ export default function App() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <p className="font-medium text-slate-900">Vehicle Entry Report (PDF)</p>
-                  <p className="text-sm text-slate-500">Select date range by entry date. Shows internal team entries approved by Devaraj (includes Date, Vehicle No, Vendor, Trips; JCB includes In &amp; Out time).</p>
+                  <p className="text-sm text-slate-500">Select date range by entry date. Shows internal team entries approved by Devaraj (includes Date, Vehicle No, Vendor, Trips; JCB includes In/Out time and Working Hours).</p>
                 </div>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
