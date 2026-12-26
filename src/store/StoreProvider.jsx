@@ -134,19 +134,38 @@ export function StoreProvider({ children }) {
         )
         results.forEach((res, idx) => {
           const r = chunk[idx]
-          const d = res.status === 'fulfilled' && !res.value.error ? res.value.value?.data : null
+          const row = res.status === 'fulfilled' && !res.value.error ? res.value.data : null
+          const d = row?.data || null
           cards.set(r.id, {
             ...(d || {}),
             id: r.id,
             status: r.status,
-            created_at: r.created_at,
-            updated_at: r.updated_at,
+            createdAt: r.created_at || d?.createdAt || d?.created_at,
+            updatedAt: r.updated_at || d?.updatedAt || d?.updated_at,
           })
         })
       }
-      dispatch({ type: 'LOAD', jobCards: Array.from(cards.values()) })
+      let list = Array.from(cards.values())
+      // Safety fallback: if per-row fetches returned no details, try a single full select.
+      if (list.length > 0 && list.every((c) => !c.gateEntry && !c.category)) {
+        const { data: full, error: fullErr } = await supabase
+          .from('job_cards')
+          .select('*')
+          .order('created_at', { ascending: false })
+        if (!fullErr && full?.length) {
+          list = full.map((row) => ({ ...(row.data || {}), id: row.id, status: row.status }))
+        }
+      }
+      dispatch({ type: 'LOAD', jobCards: list })
     } catch (e) {
       console.error('Error fetching job cards', e)
+      // Last-resort fallback
+      try {
+        const { data, error } = await supabase.from('job_cards').select('*').order('created_at', { ascending: false })
+        if (!error && data) {
+          dispatch({ type: 'LOAD', jobCards: data.map((row) => ({ ...(row.data || {}), id: row.id, status: row.status })) })
+        }
+      } catch (_) {}
     }
   }
 
