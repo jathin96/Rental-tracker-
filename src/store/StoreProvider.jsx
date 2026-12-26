@@ -235,6 +235,13 @@ export function StoreProvider({ children }) {
       audit: [...(jc.audit || []), { at, byRole, action: config.auditAction, note: config.note }],
       approvals: { ...(jc.approvals || {}), ...config.approvals },
       ...(config.closure ? { closure: config.closure } : {}),
+      ...(action.type === 'APPROVE_PRE_CLOSE' ? {
+        preClose: {
+          ...(jc.preClose || {}),
+          workingHours: action.payload?.workingHours ?? jc.preClose?.workingHours ?? '',
+          tripCountOverride: action.payload?.tripCountOverride ?? jc.preClose?.tripCountOverride ?? '',
+        }
+      } : {}),
     }
     dispatch({ type: 'PATCH_LOCAL', card: updated })
 

@@ -400,7 +400,15 @@ export default function App() {
 
   function approvePreClose(id) {
     if (role !== 'Devaraj' && role !== 'Admin') return
-    dispatch({ type: 'APPROVE_PRE_CLOSE', id, byRole: role })
+    dispatch({
+      type: 'APPROVE_PRE_CLOSE',
+      id,
+      byRole: role,
+      payload: {
+        workingHours: preCloseEdit.workingHours,
+        tripCountOverride: preCloseEdit.tripCount,
+      },
+    })
   }
 
   function rejectPreClose(id) {
@@ -1380,21 +1388,12 @@ export default function App() {
                           <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
                         </Field>
                       )}
-
-                      <div class="flex items-end">
-                        <button
-                          onClick={() => dispatch({ type: 'UPDATE_PRE_CLOSE_DETAILS', id: activeJC.id, byRole: role, payload: { workingHours: preCloseEdit.workingHours, tripCountOverride: preCloseEdit.tripCount } })}
-                          class="w-full rounded-xl border border-violet-200 bg-white px-4 py-2.5 text-sm font-semibold text-violet-700 transition hover:bg-violet-50"
-                        >
-                          Save Details
-                        </button>
-                      </div>
                     </div>
 
                     <div class="mt-4 flex flex-wrap gap-2">
                       <button onClick={() => approvePreClose(activeJC.id)} class="flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400">
                         <CheckCircle2 class="h-4 w-4" />
-                        Approve Pre-Close
+                        Save & Approve Pre-Close
                       </button>
                       <button onClick={() => rejectPreClose(activeJC.id)} class="flex items-center gap-2 rounded-full bg-white px-5 py-2 text-sm font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50">
                         <XCircle class="h-4 w-4" />
