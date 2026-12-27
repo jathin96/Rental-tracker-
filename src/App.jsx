@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from './store/StoreProvider.jsx'
 import CameraModal from './components/CameraModal.jsx'
 import ProgressStepper from './components/ProgressStepper.jsx'
@@ -28,6 +28,8 @@ import {
   Crown,
   Trash2,
   Pencil,
+  Bell,
+  X,
 } from 'lucide-react'
 
 function tripCountFor(jc) {
@@ -82,7 +84,7 @@ function calcRentalDays(inDate, outDate) {
 }
 
 export default function App() {
-  const { state, dispatch, roles, vehicleTypes, materials, scaffoldingItems, formatTimestamp } = useStore()
+  const { state, dispatch, roles, vehicleTypes, materials, scaffoldingItems, formatTimestamp, notifications, seenAt, markNotificationsRead } = useStore()
   const { user, profile, role: authRole, loading: authLoading, signOut } = useAuth()
   const role = authRole || state.role
 
@@ -95,6 +97,11 @@ export default function App() {
 
   const [view, setView] = useState('list') // list | create | detail | history | scaffolding | create_scaffolding
   const [activeId, setActiveId] = useState(null)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const [notifHighlightBefore, setNotifHighlightBefore] = useState(null)
+  const [toast, setToast] = useState(null)
+  const mountedAtRef = useRef(new Date().toISOString())
+  const lastToastIdRef = useRef(null)
 
   const [camera, setCamera] = useState({ open: false, title: '', onCapture: null })
 
@@ -154,6 +161,19 @@ export default function App() {
   const activeJC = useMemo(() => state.jobCards.find((j) => j.id === activeId) || null, [state.jobCards, activeId])
 
   useEffect(() => { setAdminEditing(false) }, [activeJC?.id])
+
+  useEffect(() => {
+    const fresh = (notifications || []).find(
+      (n) => new Date(n.at || 0).getTime() > new Date(mountedAtRef.current).getTime() && n.id !== lastToastIdRef.current,
+    )
+    if (!fresh) return
+    lastToastIdRef.current = fresh.id
+    setToast(fresh)
+    const t = setTimeout(() => setToast((cur) => (cur?.id === fresh.id ? null : cur)), 7000)
+    return () => clearTimeout(t)
+  }, [notifications])
+
+  const unreadCount = (notifications || []).filter((n) => new Date(n.at || 0).getTime() > new Date(seenAt || 0).getTime()).length
 
   useEffect(() => {
     if (activeJC?.billing && (role === 'Devaraj' || role === 'Admin')) {
@@ -817,6 +837,21 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-float">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-safety-100 text-safety-700">
+            <Bell className="h-4 w-4" />
+          </div>
+          <div className="flex-1">
+            <p className="text-xs font-semibold text-safety-700">Live update • {toast.byRole || 'System'}</p>
+            <p className="text-sm font-medium text-slate-900">{toast.label}</p>
+            {toast.card && <p className="text-xs text-slate-500">{toast.card}</p>}
+          </div>
+          <button type="button" onClick={() => setToast(null)} className="rounded-full p-1 text-slate-400 hover:bg-slate-100">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       <header className="sticky top-0 z-40 border-b border-white/60 bg-white/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
@@ -830,6 +865,70 @@ export default function App() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Notifications"
+                onClick={() => {
+                  if (notifOpen) {
+                    setNotifOpen(false)
+                    setNotifHighlightBefore(null)
+                  } else {
+                    setNotifHighlightBefore(seenAt)
+                    setNotifOpen(true)
+                    markNotificationsRead()
+                  }
+                }}
+                className="relative flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50"
+              >
+                <Bell className="h-5 w-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-bold text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+              {notifOpen && (
+                <div className="absolute right-0 top-12 z-50 w-[min(92vw,380px)] rounded-3xl border border-slate-200 bg-white p-4 shadow-float">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900">Notifications</p>
+                      <p className="text-xs text-slate-500">Live updates from all users</p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={markNotificationsRead} className="rounded-full px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Mark all read</button>
+                      <button type="button" onClick={() => { setNotifOpen(false); setNotifHighlightBefore(null) }} className="rounded-full p-1 text-slate-500 hover:bg-slate-100">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+                    {(notifications || []).length === 0 ? (
+                      <p className="py-8 text-center text-sm text-slate-500">No updates yet</p>
+                    ) : (notifications || []).slice(0, 60).map((n) => {
+                      const isFresh = new Date(n.at || 0).getTime() > new Date(notifHighlightBefore ?? seenAt ?? 0).getTime()
+                      const canOpen = !!n.cardId && state.jobCards.some((j) => j.id === n.cardId)
+                      return (
+                        <button
+                          type="button"
+                          key={n.id}
+                          disabled={!canOpen}
+                          onClick={() => { setActiveId(n.cardId); setView('detail'); setNotifOpen(false); setNotifHighlightBefore(null) }}
+                          className={`rounded-2xl p-3 text-left transition ${canOpen ? 'hover:bg-slate-100' : 'cursor-default'} ${isFresh ? 'bg-amber-50/80 ring-1 ring-amber-200' : 'bg-slate-50'}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-700">{n.byRole || 'System'}</span>
+                            <span className="text-[11px] text-slate-400">{formatTimestamp(n.at)}</span>
+                          </div>
+                          <p className="mt-1 text-sm font-medium text-slate-900">{n.label}</p>
+                          {n.card && <p className="text-xs text-slate-500">{n.card}{n.note ? ` • ${n.note}` : ''}</p>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5">
               {role === 'Security' && <ShieldCheck className="h-4 w-4 text-slate-600" />}
               {role === 'Devaraj' && <UserCog className="h-4 w-4 text-slate-600" />}
@@ -1300,7 +1399,9 @@ export default function App() {
                   <Field label="IN Time"><Input type="datetime-local" value={adminForm.inTime} onChange={(e) => setAdminForm({ ...adminForm, inTime: e.target.value })} /></Field>
                   <Field label="OUT Time"><Input type="datetime-local" value={adminForm.outTime} onChange={(e) => setAdminForm({ ...adminForm, outTime: e.target.value })} /></Field>
                   <Field label="Work Details"><Input value={adminForm.workDetails} onChange={(e) => setAdminForm({ ...adminForm, workDetails: e.target.value })} /></Field>
-                  <Field label="JCB Working Hours"><Input value={adminForm.workingHours} onChange={(e) => setAdminForm({ ...adminForm, workingHours: e.target.value })} placeholder="e.g. 5h 30m" /></Field>
+                  {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
+                    <Field label="JCB Working Hours"><Input value={adminForm.workingHours} onChange={(e) => setAdminForm({ ...adminForm, workingHours: e.target.value })} placeholder="e.g. 5h 30m" /></Field>
+                  )}
                   <Field label="No. of Trips (override)"><Input type="number" min="0" value={adminForm.tripCountOverride} onChange={(e) => setAdminForm({ ...adminForm, tripCountOverride: e.target.value })} /></Field>
                   <Field label="Bill Received"><Select value={adminForm.billReceived} onChange={(e) => setAdminForm({ ...adminForm, billReceived: e.target.value })}><option value="Yes">Yes</option><option value="No">No</option></Select></Field>
                   <Field label="Invoice Number"><Input value={adminForm.invoiceNumber} onChange={(e) => setAdminForm({ ...adminForm, invoiceNumber: e.target.value })} /></Field>
@@ -1615,9 +1716,11 @@ export default function App() {
                       <Field label="No. of Trips (editable)">
                         <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
                       </Field>
-                      <Field label="JCB Working Hours (editable)">
-                        <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
-                      </Field>
+                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
+                        <Field label="JCB Working Hours (editable)">
+                          <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                        </Field>
+                      )}
                     </div>
 
                     <div class="mt-4 flex flex-wrap gap-2">
@@ -1866,24 +1969,30 @@ export default function App() {
                           {tripCountFor(activeJC)}
                         </p>
                       </div>
-                      <div>
-                        <p class="text-xs text-slate-500">JCB Working Hours</p>
-                        <p class="text-sm font-medium text-slate-900">{activeJC.preClose.workingHours || '-'}</p>
-                      </div>
+                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
+                        <div>
+                          <p class="text-xs text-slate-500">JCB Working Hours</p>
+                          <p class="text-sm font-medium text-slate-900">{activeJC.preClose.workingHours || '-'}</p>
+                        </div>
+                      )}
                     </div>
                     {(role === 'Devaraj' || role === 'Admin') && (
                       <div class="mt-4 rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
-                        <p class="text-sm font-medium text-slate-900">Edit Trips &amp; JCB Working Hours</p>
+                        <p class="text-sm font-medium text-slate-900">
+                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? 'Edit Trips & JCB Working Hours' : 'Edit No. of Trips'}
+                        </p>
                         <div class="mt-3 grid gap-3 sm:grid-cols-2">
                           <Field label="No. of Trips">
                             <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
                           </Field>
-                          <Field label="JCB Working Hours">
-                            <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
-                          </Field>
+                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
+                            <Field label="JCB Working Hours">
+                              <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                            </Field>
+                          )}
                         </div>
                         <button type="button" onClick={() => savePreCloseDetails(activeJC)} class="mt-3 flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500">
-                          <CheckCircle2 class="h-4 w-4" /> Save Trips &amp; Working Hours
+                          <CheckCircle2 class="h-4 w-4" /> Save Changes
                         </button>
                       </div>
                     )}

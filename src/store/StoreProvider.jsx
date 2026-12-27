@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useReducer } from 'react'
+import React, { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../auth/AuthProvider'
 
@@ -42,6 +42,93 @@ function formatTimestamp(iso) {
   }
 }
 
+const ACTION_LABELS = {
+  CREATE_GATE_ENTRY: 'New Gate Entry',
+  CREATE_SCAFFOLDING_ENTRY: 'New Scaffolding Entry',
+  GATE_ENTRY_CREATED: 'New Gate Entry',
+  SCAFFOLDING_ENTRY_CREATED: 'New Scaffolding Entry',
+  APPROVE_ENTRY: 'Gate Entry Approved',
+  ENTRY_APPROVED: 'Gate Entry Approved',
+  REJECT_ENTRY: 'Gate Entry Rejected',
+  ENTRY_REJECTED: 'Gate Entry Rejected',
+  ADD_TRIP: 'Trip Added',
+  TRIP_ADDED: 'Trip Added',
+  PRE_CLOSE: 'Pre-Close Submitted',
+  PRE_CLOSE_SUBMITTED: 'Pre-Close Submitted',
+  APPROVE_PRE_CLOSE: 'Pre-Close Approved',
+  PRE_CLOSE_APPROVED: 'Pre-Close Approved',
+  REJECT_PRE_CLOSE: 'Pre-Close Rejected',
+  PRE_CLOSE_REJECTED: 'Pre-Close Rejected',
+  UPDATE_PRE_CLOSE_DETAILS: 'Trips / Working Hours Edited',
+  PRE_CLOSE_EDITED: 'Trips / Working Hours Edited',
+  SUBMIT_BILLING: 'Bill Uploaded',
+  BILL_SUBMITTED: 'Bill Uploaded',
+  UPDATE_BILLING: 'Bill Details Edited',
+  BILL_EDITED: 'Bill Details Edited',
+  VERIFY_BILL: 'Bill Verified and Passed',
+  BILL_VERIFIED_PASSED: 'Bill Verified and Passed',
+  APPROVE_FULL_CLOSE: 'Job Card Fully Closed',
+  FULLY_CLOSED: 'Job Card Fully Closed',
+  ADMIN_UPDATE_JOB_CARD: 'Admin Edited Job Card',
+  ADMIN_EDITED: 'Admin Edited Job Card',
+  DELETE_JOB_CARD: 'Job Card Deleted',
+}
+
+const STATUS_LABELS = {
+  PENDING_ENTRY_APPROVAL: 'Pending Entry Approval',
+  APPROVED_FOR_WORK: 'Approved for Work',
+  PENDING_PRECLOSE_APPROVAL: 'Pending Pre-Close Approval',
+  PENDING_BILLING: 'Pending Billing',
+  PENDING_BILL_VERIFICATION: 'Pending Bill Verification',
+  PENDING_FULL_CLOSE_APPROVAL: 'Pending Full Close',
+  FULLY_CLOSED: 'Fully Closed',
+}
+
+const SEEN_KEY = 'grs_notif_seen_at'
+const MAX_NOTIFICATIONS = 80
+
+function cardLabel(jc) {
+  if (!jc) return ''
+  return jc.gateEntry?.vehicleNumber || jc.gateEntry?.itemDescription || jc.id || ''
+}
+
+function isDuplicateNotification(list, n) {
+  return list.some((x) => {
+    if (x.id && x.id === n.id) return true
+    if (!x.cardId || x.cardId !== n.cardId || x.label !== n.label) return false
+    const diff = Math.abs(new Date(x.at || 0).getTime() - new Date(n.at || 0).getTime())
+    return diff < 4000
+  })
+}
+
+function mergeNotifications(prev, incoming) {
+  const list = []
+  for (const n of incoming) {
+    if (!n || !n.at || !n.label) continue
+    if (isDuplicateNotification(list, n) || isDuplicateNotification(prev, n)) continue
+    list.push(n)
+  }
+  if (!list.length) return prev
+  return [...list, ...prev].sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0)).slice(0, MAX_NOTIFICATIONS)
+}
+
+function localActivity(action, cards, actorRole) {
+  if (!action?.type || action.type.startsWith('CREATE_')) return null
+  const jc = cards.find((j) => j.id === action.id)
+  const label = ACTION_LABELS[action.type]
+  if (!label) return null
+  const at = nowIso()
+  return {
+    id: `act_${Math.random().toString(36).slice(2)}_${at}`,
+    cardId: action.id || null,
+    label,
+    byRole: action.byRole || actorRole || 'System',
+    card: cardLabel(jc),
+    note: action.reason || '',
+    at,
+  }
+}
+
 function reducer(state, action) {
   switch (action.type) {
     case 'LOAD':
@@ -79,10 +166,84 @@ function reducer(state, action) {
 export function StoreProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState)
   const { user, role } = useAuth()
+  const [notifications, setNotifications] = useState([])
+  const [seenAt, setSeenAt] = useState(() => {
+    try { return localStorage.getItem(SEEN_KEY) || nowIso() } catch { return nowIso() }
+  })
+  const channelRef = useRef(null)
+  const recentBroadcastRef = useRef(new Map())
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  function addNotifications(list) {
+    if (!list?.length) return
+    setNotifications((prev) => mergeNotifications(prev, list))
+  }
+
+  function broadcastActivity(notification) {
+    addNotifications([notification])
+    const channel = channelRef.current
+    if (channel) {
+      try {
+        channel.send({ type: 'broadcast', event: 'activity', payload: notification })
+      } catch (e) {
+        console.warn('Activity broadcast skipped', e)
+      }
+    }
+  }
+
+  function markNotificationsRead() {
+    const at = nowIso()
+    setSeenAt(at)
+    try { localStorage.setItem(SEEN_KEY, at) } catch {}
+  }
+
+  function seedNotificationsFromCards(cards) {
+    const items = []
+    for (const jc of cards || []) {
+      const label = cardLabel(jc)
+      for (const a of (jc.audit || []).slice(-6)) {
+        items.push({
+          id: `audit_${jc.id}_${a.at}_${a.action}`,
+          cardId: jc.id,
+          label: ACTION_LABELS[a.action] || (a.action || '').replace(/_/g, ' '),
+          byRole: a.byRole || 'System',
+          card: label,
+          note: a.note || '',
+          at: a.at,
+        })
+      }
+      const approvals = jc.approvals || {}
+      const approvalEvents = [
+        ['entryApprovedAt', 'Gate Entry Approved', 'entryApprovedBy'],
+        ['preCloseApprovedAt', 'Pre-Close Approved', 'preCloseApprovedBy'],
+        ['billVerifiedAt', 'Bill Verified and Passed', 'billVerifiedBy'],
+        ['fullClosedAt', 'Job Card Fully Closed', 'fullClosedBy'],
+      ]
+      for (const [atKey, text, byKey] of approvalEvents) {
+        if (approvals[atKey]) {
+          items.push({
+            id: `approval_${jc.id}_${atKey}_${approvals[atKey]}`,
+            cardId: jc.id,
+            label: text,
+            byRole: approvals[byKey] || 'Devaraj',
+            card: label,
+            note: '',
+            at: approvals[atKey],
+          })
+        }
+      }
+    }
+    addNotifications(items.sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0)))
+    try {
+      if (!localStorage.getItem(SEEN_KEY)) localStorage.setItem(SEEN_KEY, nowIso())
+    } catch {}
+  }
 
   useEffect(() => {
     if (!user) {
       dispatch({ type: 'LOAD', jobCards: [] })
+      setNotifications([])
       return
     }
 
@@ -99,23 +260,79 @@ export function StoreProvider({ children }) {
         },
         (payload) => {
           if (payload.eventType === 'DELETE') {
-            if (payload.old?.id) dispatch({ type: 'REMOVE_CARD', id: payload.old.id })
+            const oldId = payload.old?.id
+            if (oldId) {
+              dispatch({ type: 'REMOVE_CARD', id: oldId })
+              if (Date.now() - (recentBroadcastRef.current.get(oldId) || 0) >= 8000) {
+                addNotifications([{
+                  id: `del_${oldId}_${nowIso()}`,
+                  cardId: oldId,
+                  label: 'Job Card Deleted',
+                  byRole: role || 'Admin',
+                  card: cardLabel(stateRef.current.jobCards.find((j) => j.id === oldId)),
+                  note: '',
+                  at: nowIso(),
+                }])
+              }
+            }
             return
           }
           const row = payload.new
           if (!row?.id) return
+          const prev = stateRef.current.jobCards.find((j) => j.id === row.id)
           dispatch({
             type: 'UPSERT_REMOTE',
             card: { ...(row.data || {}), id: row.id, status: row.status },
           })
+          // Fallback for changes made directly in the database (outside this app).
+          const hadBroadcast = Date.now() - (recentBroadcastRef.current.get(row.id) || 0) < 8000
+          const fallback = []
+          if (!hadBroadcast) {
+            const audit = row.data?.audit || []
+            const prevAuditLen = prev?.audit?.length || 0
+            for (const a of audit.slice(prevAuditLen)) {
+              fallback.push({
+                id: `audit_${row.id}_${a.at}_${a.action}`,
+                cardId: row.id,
+                label: ACTION_LABELS[a.action] || (a.action || '').replace(/_/g, ' '),
+                byRole: a.byRole || 'System',
+                card: cardLabel(row.data),
+                note: a.note || '',
+                at: a.at,
+              })
+            }
+            if (fallback.length === 0 && prev && row.status && prev.status !== row.status) {
+              fallback.push({
+                id: `status_${row.id}_${row.status}_${row.updated_at || nowIso()}`,
+                cardId: row.id,
+                label: STATUS_LABELS[row.status] || `Status: ${row.status}`,
+                byRole: role || 'System',
+                card: cardLabel(row.data || prev),
+                note: 'Status updated',
+                at: row.updated_at || nowIso(),
+              })
+            }
+          }
+          if (fallback.length) addNotifications(fallback)
         }
       )
-      .subscribe()
+      .on('broadcast', { event: 'activity' }, ({ payload }) => {
+        if (payload?.label) {
+          if (payload.cardId) recentBroadcastRef.current.set(payload.cardId, Date.now())
+          addNotifications([payload])
+        }
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') channelRef.current = channel
+      })
+
+    channelRef.current = channel
 
     return () => {
+      channelRef.current = null
       supabase.removeChannel(channel)
     }
-  }, [user])
+  }, [user, role])
 
   async function fetchJobCards() {
     try {
@@ -158,13 +375,16 @@ export function StoreProvider({ children }) {
         }
       }
       dispatch({ type: 'LOAD', jobCards: list })
+      seedNotificationsFromCards(list)
     } catch (e) {
       console.error('Error fetching job cards', e)
       // Last-resort fallback
       try {
         const { data, error } = await supabase.from('job_cards').select('*').order('created_at', { ascending: false })
         if (!error && data) {
-          dispatch({ type: 'LOAD', jobCards: data.map((row) => ({ ...(row.data || {}), id: row.id, status: row.status })) })
+          const list = data.map((row) => ({ ...(row.data || {}), id: row.id, status: row.status }))
+          dispatch({ type: 'LOAD', jobCards: list })
+          seedNotificationsFromCards(list)
         }
       } catch (_) {}
     }
@@ -286,6 +506,8 @@ export function StoreProvider({ children }) {
     () => ({
       state,
       dispatch: async (action) => {
+        const activity = localActivity(action, state.jobCards, role)
+        if (activity) broadcastActivity(activity)
         if (action.type === 'CREATE_GATE_ENTRY') {
           const jobCard = {
             id: uid(),
@@ -316,6 +538,15 @@ export function StoreProvider({ children }) {
             },
           }
           await persistDataChange(jobCard)
+          broadcastActivity({
+            id: `act_${Math.random().toString(36).slice(2)}_${nowIso()}`,
+            cardId: jobCard.id,
+            label: ACTION_LABELS.CREATE_GATE_ENTRY,
+            byRole: action.byRole || role || 'Security',
+            card: cardLabel(jobCard),
+            note: '',
+            at: nowIso(),
+          })
           return
         }
         if (action.type === 'CREATE_SCAFFOLDING_ENTRY') {
@@ -348,6 +579,15 @@ export function StoreProvider({ children }) {
             },
           }
           await persistDataChange(jobCard)
+          broadcastActivity({
+            id: `act_${Math.random().toString(36).slice(2)}_${nowIso()}`,
+            cardId: jobCard.id,
+            label: ACTION_LABELS.CREATE_SCAFFOLDING_ENTRY,
+            byRole: action.byRole || role || 'Security',
+            card: cardLabel(jobCard),
+            note: '',
+            at: nowIso(),
+          })
           return
         }
         // ... rest of your existing actions can remain the same
@@ -494,8 +734,11 @@ export function StoreProvider({ children }) {
       status: STATUS,
       formatTimestamp,
       refresh: fetchJobCards,
+      notifications,
+      seenAt,
+      markNotificationsRead,
     }),
-    [state, user, role],
+    [state, user, role, notifications, seenAt],
   )
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
