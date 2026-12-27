@@ -430,29 +430,32 @@ export default function App() {
     setPreCloseForm({ workDetails: '', outTime: new Date().toISOString() })
   }
 
+  function preCloseEditPayload(jc) {
+    const isJcb = (jc.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
+    return isJcb
+      ? { workingHours: preCloseEdit.workingHours }
+      : { tripCountOverride: preCloseEdit.tripCount }
+  }
+
   function savePreCloseDetails(jc) {
     if (role !== 'Devaraj' && role !== 'Admin') return
     dispatch({
       type: 'UPDATE_PRE_CLOSE_DETAILS',
       id: jc.id,
       byRole: role,
-      payload: {
-        workingHours: preCloseEdit.workingHours,
-        tripCountOverride: preCloseEdit.tripCount,
-      },
+      payload: preCloseEditPayload(jc),
     })
   }
 
   function approvePreClose(id) {
     if (role !== 'Devaraj' && role !== 'Admin') return
+    const jc = state.jobCards.find((j) => j.id === id)
+    if (!jc) return
     dispatch({
       type: 'APPROVE_PRE_CLOSE',
       id,
       byRole: role,
-      payload: {
-        workingHours: preCloseEdit.workingHours,
-        tripCountOverride: preCloseEdit.tripCount,
-      },
+      payload: preCloseEditPayload(jc),
     })
   }
 
@@ -499,6 +502,10 @@ export default function App() {
       exitQuantity: it.exitQuantity === '' || it.exitQuantity === undefined ? 0 : Number(it.exitQuantity),
     }))
     const hasItems = items.length > 0
+    const isJcb = (jc.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
+    const metricEdit = isJcb
+      ? { workingHours: adminForm.workingHours }
+      : { tripCountOverride: adminForm.tripCountOverride }
     const payload = {
       status: adminForm.status || jc.status,
       gateEntry: {
@@ -521,15 +528,13 @@ export default function App() {
       preClose: jc.preClose ? {
         outTime: adminForm.outTime ? new Date(adminForm.outTime).toISOString() : jc.preClose?.outTime,
         workDetails: adminForm.workDetails,
-        workingHours: adminForm.workingHours,
-        tripCountOverride: adminForm.tripCountOverride,
+        ...metricEdit,
         ...(hasItems ? { items } : {}),
         ...(adminForm.exitPhoto ? { exitPhoto: adminForm.exitPhoto } : {}),
-      } : (adminForm.outTime || adminForm.workDetails || adminForm.workingHours || adminForm.exitPhoto ? {
+      } : (adminForm.outTime || adminForm.workDetails || adminForm.exitPhoto || (isJcb ? adminForm.workingHours : adminForm.tripCountOverride !== '') ? {
         outTime: adminForm.outTime ? new Date(adminForm.outTime).toISOString() : null,
         workDetails: adminForm.workDetails,
-        workingHours: adminForm.workingHours,
-        tripCountOverride: adminForm.tripCountOverride,
+        ...metricEdit,
         ...(adminForm.exitPhoto ? { exitPhoto: adminForm.exitPhoto } : {}),
       } : null),
       billing: jc.billing ? {
@@ -1399,10 +1404,11 @@ export default function App() {
                   <Field label="IN Time"><Input type="datetime-local" value={adminForm.inTime} onChange={(e) => setAdminForm({ ...adminForm, inTime: e.target.value })} /></Field>
                   <Field label="OUT Time"><Input type="datetime-local" value={adminForm.outTime} onChange={(e) => setAdminForm({ ...adminForm, outTime: e.target.value })} /></Field>
                   <Field label="Work Details"><Input value={adminForm.workDetails} onChange={(e) => setAdminForm({ ...adminForm, workDetails: e.target.value })} /></Field>
-                  {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
-                    <Field label="JCB Working Hours"><Input value={adminForm.workingHours} onChange={(e) => setAdminForm({ ...adminForm, workingHours: e.target.value })} placeholder="e.g. 5h 30m" /></Field>
+                  {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
+                    <Field label="No. of Working Hours"><Input value={adminForm.workingHours} onChange={(e) => setAdminForm({ ...adminForm, workingHours: e.target.value })} placeholder="e.g. 5h 30m" /></Field>
+                  ) : (
+                    <Field label="No. of Trips (override)"><Input type="number" min="0" value={adminForm.tripCountOverride} onChange={(e) => setAdminForm({ ...adminForm, tripCountOverride: e.target.value })} /></Field>
                   )}
-                  <Field label="No. of Trips (override)"><Input type="number" min="0" value={adminForm.tripCountOverride} onChange={(e) => setAdminForm({ ...adminForm, tripCountOverride: e.target.value })} /></Field>
                   <Field label="Bill Received"><Select value={adminForm.billReceived} onChange={(e) => setAdminForm({ ...adminForm, billReceived: e.target.value })}><option value="Yes">Yes</option><option value="No">No</option></Select></Field>
                   <Field label="Invoice Number"><Input value={adminForm.invoiceNumber} onChange={(e) => setAdminForm({ ...adminForm, invoiceNumber: e.target.value })} /></Field>
                   <Field label="Bill Amount"><Input type="number" value={adminForm.billAmount} onChange={(e) => setAdminForm({ ...adminForm, billAmount: e.target.value })} /></Field>
@@ -1701,7 +1707,7 @@ export default function App() {
                       <UserCog class="h-5 w-5 text-violet-700" />
                       <p class="font-medium text-slate-900">Stage 4: Pre-Close Approval</p>
                     </div>
-                    <p class="mt-1 text-sm text-slate-600">Inspect trips, photos, exit time and totals before approving. You can edit JCB working hours and number of trips before approval.</p>
+                    <p class="mt-1 text-sm text-slate-600">Inspect trips, photos, exit time and totals before approving. Edit No. of Working Hours for JCB, or No. of Trips for other vehicles.</p>
 
                     <div class="mt-4 grid gap-4 sm:grid-cols-2">
                       <div class="rounded-2xl bg-white/80 p-4 ring-1 ring-violet-100">
@@ -1713,12 +1719,13 @@ export default function App() {
                         <p class="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose?.outTime)}</p>
                       </div>
 
-                      <Field label="No. of Trips (editable)">
-                        <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
-                      </Field>
-                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
-                        <Field label="JCB Working Hours (editable)">
+                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
+                        <Field label="No. of Working Hours (editable)">
                           <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                        </Field>
+                      ) : (
+                        <Field label="No. of Trips (editable)">
+                          <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
                         </Field>
                       )}
                     </div>
@@ -1963,31 +1970,33 @@ export default function App() {
                           <p class="text-sm text-slate-900">{activeJC.preClose.workDetails}</p>
                         </div>
                       )}
-                      <div>
-                        <p class="text-xs text-slate-500">No. of Trips</p>
-                        <p class="text-sm font-medium text-slate-900">
-                          {tripCountFor(activeJC)}
-                        </p>
-                      </div>
-                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
+                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
                         <div>
-                          <p class="text-xs text-slate-500">JCB Working Hours</p>
+                          <p class="text-xs text-slate-500">No. of Working Hours</p>
                           <p class="text-sm font-medium text-slate-900">{activeJC.preClose.workingHours || '-'}</p>
+                        </div>
+                      ) : (
+                        <div>
+                          <p class="text-xs text-slate-500">No. of Trips</p>
+                          <p class="text-sm font-medium text-slate-900">
+                            {tripCountFor(activeJC)}
+                          </p>
                         </div>
                       )}
                     </div>
                     {(role === 'Devaraj' || role === 'Admin') && (
                       <div class="mt-4 rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
                         <p class="text-sm font-medium text-slate-900">
-                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? 'Edit Trips & JCB Working Hours' : 'Edit No. of Trips'}
+                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? 'Edit No. of Working Hours' : 'Edit No. of Trips'}
                         </p>
                         <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                          <Field label="No. of Trips">
-                            <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
-                          </Field>
-                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' && (
-                            <Field label="JCB Working Hours">
+                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
+                            <Field label="No. of Working Hours">
                               <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                            </Field>
+                          ) : (
+                            <Field label="No. of Trips">
+                              <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
                             </Field>
                           )}
                         </div>
