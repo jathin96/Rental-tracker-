@@ -43,10 +43,6 @@ function formatTimestamp(iso) {
 }
 
 const ACTION_LABELS = {
-  CREATE_GATE_ENTRY: 'New Gate Entry',
-  CREATE_SCAFFOLDING_ENTRY: 'New Scaffolding Entry',
-  GATE_ENTRY_CREATED: 'New Gate Entry',
-  SCAFFOLDING_ENTRY_CREATED: 'New Scaffolding Entry',
   APPROVE_ENTRY: 'Gate Entry Approved',
   ENTRY_APPROVED: 'Gate Entry Approved',
   REJECT_ENTRY: 'Gate Entry Rejected',
@@ -203,6 +199,7 @@ export function StoreProvider({ children }) {
     for (const jc of cards || []) {
       const label = cardLabel(jc)
       for (const a of (jc.audit || []).slice(-6)) {
+        if (a.action === 'GATE_ENTRY_CREATED' || a.action === 'SCAFFOLDING_ENTRY_CREATED') continue
         items.push({
           id: `audit_${jc.id}_${a.at}_${a.action}`,
           cardId: jc.id,
@@ -284,6 +281,8 @@ export function StoreProvider({ children }) {
             type: 'UPSERT_REMOTE',
             card: { ...(row.data || {}), id: row.id, status: row.status },
           })
+          // New job card creation is not a change to existing data.
+          if (payload.eventType === 'INSERT') return
           // Fallback for changes made directly in the database (outside this app).
           const hadBroadcast = Date.now() - (recentBroadcastRef.current.get(row.id) || 0) < 8000
           const fallback = []
@@ -291,6 +290,7 @@ export function StoreProvider({ children }) {
             const audit = row.data?.audit || []
             const prevAuditLen = prev?.audit?.length || 0
             for (const a of audit.slice(prevAuditLen)) {
+              if (a.action === 'GATE_ENTRY_CREATED' || a.action === 'SCAFFOLDING_ENTRY_CREATED') continue
               fallback.push({
                 id: `audit_${row.id}_${a.at}_${a.action}`,
                 cardId: row.id,
@@ -538,15 +538,6 @@ export function StoreProvider({ children }) {
             },
           }
           await persistDataChange(jobCard)
-          broadcastActivity({
-            id: `act_${Math.random().toString(36).slice(2)}_${nowIso()}`,
-            cardId: jobCard.id,
-            label: ACTION_LABELS.CREATE_GATE_ENTRY,
-            byRole: action.byRole || role || 'Security',
-            card: cardLabel(jobCard),
-            note: '',
-            at: nowIso(),
-          })
           return
         }
         if (action.type === 'CREATE_SCAFFOLDING_ENTRY') {
@@ -579,15 +570,6 @@ export function StoreProvider({ children }) {
             },
           }
           await persistDataChange(jobCard)
-          broadcastActivity({
-            id: `act_${Math.random().toString(36).slice(2)}_${nowIso()}`,
-            cardId: jobCard.id,
-            label: ACTION_LABELS.CREATE_SCAFFOLDING_ENTRY,
-            byRole: action.byRole || role || 'Security',
-            card: cardLabel(jobCard),
-            note: '',
-            at: nowIso(),
-          })
           return
         }
         // ... rest of your existing actions can remain the same

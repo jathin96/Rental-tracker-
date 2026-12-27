@@ -898,7 +898,7 @@ export default function App() {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="font-semibold text-slate-900">Notifications</p>
-                      <p className="text-xs text-slate-500">Live updates from all users</p>
+                      <p className="text-xs text-slate-500">Edits, deletes &amp; changes from all users</p>
                     </div>
                     <div className="flex items-center gap-1">
                       <button type="button" onClick={markNotificationsRead} className="rounded-full px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100">Mark all read</button>
