@@ -840,6 +840,71 @@ export default function App() {
     w.document.close()
   }
 
+  function renderPreCloseDetailsBody() {
+    const isJcb = (activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
+    return (
+      <>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <p className="text-xs text-slate-500">OUT Time</p>
+            <p className="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose.outTime)}</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Submitted</p>
+            <p className="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose.submittedAt)}</p>
+          </div>
+          {activeJC.preClose.workDetails && (
+            <div className="sm:col-span-2">
+              <p className="text-xs text-slate-500">Work Details</p>
+              <p className="text-sm text-slate-900">{activeJC.preClose.workDetails}</p>
+            </div>
+          )}
+          {isJcb ? (
+            <div>
+              <p className="text-xs text-slate-500">No. of Working Hours</p>
+              <p className="text-sm font-medium text-slate-900">{activeJC.preClose.workingHours || '-'}</p>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs text-slate-500">No. of Trips</p>
+              <p className="text-sm font-medium text-slate-900">{tripCountFor(activeJC)}</p>
+            </div>
+          )}
+        </div>
+        {(role === 'Devaraj' || role === 'Admin') && (
+          <div className="mt-4 rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
+            <p className="text-sm font-medium text-slate-900">
+              {isJcb ? 'Edit No. of Working Hours' : 'Edit No. of Trips'}
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {isJcb ? (
+                <Field label="No. of Working Hours">
+                  <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                </Field>
+              ) : (
+                <Field label="No. of Trips">
+                  <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
+                </Field>
+              )}
+            </div>
+            <button type="button" onClick={() => savePreCloseDetails(activeJC)} className="mt-3 flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500">
+              <CheckCircle2 className="h-4 w-4" /> Save Changes
+            </button>
+          </div>
+        )}
+        {activeJC.preClose.exitPhoto && (
+          <div className="mt-4 overflow-hidden rounded-2xl">
+            <img src={activeJC.preClose.exitPhoto.dataUrl} alt="Exit" className="h-56 w-full object-cover" />
+            <div className="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
+              <span>Live Exit/Work Photo</span>
+              <span>{formatTimestamp(activeJC.preClose.exitPhoto.timestamp)}</span>
+            </div>
+          </div>
+        )}
+      </>
+    )
+  }
+
   return (
     <div className="min-h-screen">
       {toast && (
@@ -1810,42 +1875,73 @@ export default function App() {
                   <div class="rounded-3xl border border-indigo-200 bg-indigo-50/80 p-6 shadow-card">
                     <div class="flex items-center gap-2">
                       <ShieldCheck class="h-5 w-5 text-indigo-700" />
-                      <p class="font-medium text-slate-900">Stage 6: Bill Verification</p>
+                      <p class="font-medium text-slate-900">Stage 6: Bill Verification &amp; Pre-Close Details</p>
                     </div>
-                    <p class="mt-1 text-sm text-slate-600">Verify uploaded bill details before passing. Admin can edit details before verification.</p>
-                    <div class="mt-4 grid gap-4 sm:grid-cols-2">
-                      <Field label="Bill / Invoice Received">
-                        <Select value={billEditForm.billReceived} onChange={(e) => setBillEditForm({ ...billEditForm, billReceived: e.target.value })}>
-                          <option value="Yes">Yes</option>
-                          <option value="No">No</option>
-                        </Select>
-                      </Field>
-                      <Field label="Invoice Number">
-                        <Input value={billEditForm.invoiceNumber} onChange={(e) => setBillEditForm({ ...billEditForm, invoiceNumber: e.target.value })} placeholder="INV-XXXX" />
-                      </Field>
-                      <Field label="Bill Amount (₹)">
-                        <Input type="number" value={billEditForm.billAmount} onChange={(e) => setBillEditForm({ ...billEditForm, billAmount: e.target.value })} placeholder="0.00" />
-                      </Field>
-                      <Field label="Inward Book Entry/Page No.">
-                        <Input value={billEditForm.inwardEntry} onChange={(e) => setBillEditForm({ ...billEditForm, inwardEntry: e.target.value })} placeholder="IB-XX / Page 12" />
-                      </Field>
-                    </div>
-                    <label class="mt-4 flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-                      <input type="checkbox" checked={billEditForm.inwardChecked} onChange={(e) => setBillEditForm({ ...billEditForm, inwardChecked: e.target.checked })} class="mt-1 h-4 w-4 rounded border-slate-300 text-safety-500 focus:ring-safety-400" />
-                      <div>
-                        <p class="text-sm font-medium text-slate-900">Cross-Checked (C/S) with Inward Book</p>
-                        <p class="text-xs text-slate-500">Mandatory</p>
+                    <p class="mt-1 text-sm text-slate-600">Review pre-close details and verify uploaded bill details in one place before passing. Admin can edit details before verification.</p>
+
+                    {activeJC.preClose && (
+                      <div class="mt-4 rounded-2xl border border-indigo-100 bg-white/80 p-4">
+                        <div class="flex items-center gap-2">
+                          <Clock class="h-4 w-4 text-safety-500" />
+                          <p class="text-sm font-semibold text-slate-900">Pre-Close Details</p>
+                        </div>
+                        {renderPreCloseDetailsBody()}
                       </div>
-                    </label>
-                    <div class="mt-4 flex flex-wrap gap-2">
-                      <button onClick={() => updateBillAsDevaraj(activeJC)} class="flex items-center gap-2 rounded-full bg-amber-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-400">
-                        <FileText class="h-4 w-4" />
-                        Update Bill Details
-                      </button>
-                      <button onClick={() => verifyBill(activeJC.id)} class="flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400">
-                        <CheckCircle2 class="h-4 w-4" />
-                        Bill Verified and Passed
-                      </button>
+                    )}
+
+                    <div class="mt-5 border-t border-indigo-200 pt-5">
+                      <div class="flex items-center gap-2">
+                        <Receipt class="h-4 w-4 text-indigo-700" />
+                        <p class="text-sm font-semibold text-slate-900">Bill Verification</p>
+                      </div>
+                      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                        <Field label="Bill / Invoice Received">
+                          <Select value={billEditForm.billReceived} onChange={(e) => setBillEditForm({ ...billEditForm, billReceived: e.target.value })}>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                          </Select>
+                        </Field>
+                        <Field label="Invoice Number">
+                          <Input value={billEditForm.invoiceNumber} onChange={(e) => setBillEditForm({ ...billEditForm, invoiceNumber: e.target.value })} placeholder="INV-XXXX" />
+                        </Field>
+                        <Field label="Bill Amount (₹)">
+                          <Input type="number" value={billEditForm.billAmount} onChange={(e) => setBillEditForm({ ...billEditForm, billAmount: e.target.value })} placeholder="0.00" />
+                        </Field>
+                        <Field label="Inward Book Entry/Page No.">
+                          <Input value={billEditForm.inwardEntry} onChange={(e) => setBillEditForm({ ...billEditForm, inwardEntry: e.target.value })} placeholder="IB-XX / Page 12" />
+                        </Field>
+                      </div>
+                      <label class="mt-4 flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+                        <input type="checkbox" checked={billEditForm.inwardChecked} onChange={(e) => setBillEditForm({ ...billEditForm, inwardChecked: e.target.checked })} class="mt-1 h-4 w-4 rounded border-slate-300 text-safety-500 focus:ring-safety-400" />
+                        <div>
+                          <p class="text-sm font-medium text-slate-900">Cross-Checked (C/S) with Inward Book</p>
+                          <p class="text-xs text-slate-500">Mandatory</p>
+                        </div>
+                      </label>
+                      {activeJC.billing?.xeroxPhoto && (
+                        <div class="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                          <button type="button" onClick={() => openImage(activeJC.billing.xeroxPhoto.dataUrl)} class="block w-full">
+                            <img src={activeJC.billing.xeroxPhoto.dataUrl} alt="Bill copy" class="h-48 w-full object-cover cursor-pointer transition hover:opacity-95" />
+                          </button>
+                          <div class="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
+                            <span>Uploaded Bill Copy</span>
+                            <div class="flex items-center gap-3">
+                              <span>{formatTimestamp(activeJC.billing.xeroxPhoto.timestamp)}</span>
+                              <button type="button" onClick={() => openImage(activeJC.billing.xeroxPhoto.dataUrl)} class="font-medium text-safety-600 hover:text-safety-700">Open</button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      <div class="mt-4 flex flex-wrap gap-2">
+                        <button onClick={() => updateBillAsDevaraj(activeJC)} class="flex items-center gap-2 rounded-full bg-amber-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-400">
+                          <FileText class="h-4 w-4" />
+                          Update Bill Details
+                        </button>
+                        <button onClick={() => verifyBill(activeJC.id)} class="flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400">
+                          <CheckCircle2 class="h-4 w-4" />
+                          Bill Verified and Passed
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1949,71 +2045,13 @@ export default function App() {
                   )}
                 </div>
 
-                {activeJC.preClose && (
+                {activeJC.preClose && !((role === 'Devaraj' || role === 'Admin') && activeJC.status === 'PENDING_BILL_VERIFICATION') && (
                   <div class="rounded-3xl border border-white/80 bg-white/80 p-6 shadow-card">
                     <div class="flex items-center gap-2">
                       <Clock class="h-5 w-5 text-safety-500" />
                       <p class="font-medium text-slate-900">Pre-Close Details</p>
                     </div>
-                    <div class="mt-4 grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <p class="text-xs text-slate-500">OUT Time</p>
-                        <p class="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose.outTime)}</p>
-                      </div>
-                      <div>
-                        <p class="text-xs text-slate-500">Submitted</p>
-                        <p class="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose.submittedAt)}</p>
-                      </div>
-                      {activeJC.preClose.workDetails && (
-                        <div class="sm:col-span-2">
-                          <p class="text-xs text-slate-500">Work Details</p>
-                          <p class="text-sm text-slate-900">{activeJC.preClose.workDetails}</p>
-                        </div>
-                      )}
-                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
-                        <div>
-                          <p class="text-xs text-slate-500">No. of Working Hours</p>
-                          <p class="text-sm font-medium text-slate-900">{activeJC.preClose.workingHours || '-'}</p>
-                        </div>
-                      ) : (
-                        <div>
-                          <p class="text-xs text-slate-500">No. of Trips</p>
-                          <p class="text-sm font-medium text-slate-900">
-                            {tripCountFor(activeJC)}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                    {(role === 'Devaraj' || role === 'Admin') && (
-                      <div class="mt-4 rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
-                        <p class="text-sm font-medium text-slate-900">
-                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? 'Edit No. of Working Hours' : 'Edit No. of Trips'}
-                        </p>
-                        <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                          {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
-                            <Field label="No. of Working Hours">
-                              <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
-                            </Field>
-                          ) : (
-                            <Field label="No. of Trips">
-                              <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
-                            </Field>
-                          )}
-                        </div>
-                        <button type="button" onClick={() => savePreCloseDetails(activeJC)} class="mt-3 flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500">
-                          <CheckCircle2 class="h-4 w-4" /> Save Changes
-                        </button>
-                      </div>
-                    )}
-                    {activeJC.preClose.exitPhoto && (
-                      <div class="mt-4 overflow-hidden rounded-2xl">
-                        <img src={activeJC.preClose.exitPhoto.dataUrl} alt="Exit" class="h-56 w-full object-cover" />
-                        <div class="flex items-center justify-between bg-slate-50 px-4 py-2 text-xs text-slate-500">
-                          <span>Live Exit/Work Photo</span>
-                          <span>{formatTimestamp(activeJC.preClose.exitPhoto.timestamp)}</span>
-                        </div>
-                      </div>
-                    )}
+                    {renderPreCloseDetailsBody()}
                   </div>
                 )}
 
