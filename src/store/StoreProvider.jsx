@@ -192,6 +192,10 @@ export function StoreProvider({ children }) {
   async function updateApprovalStatus(action) {
     const jc = state.jobCards.find((j) => j.id === action.id)
     if (!jc) return
+    if (action.type === 'APPROVE_FULL_CLOSE' && !jc.approvals?.billVerifiedAt) {
+      alert('Bill must be verified and passed before final closure.')
+      return
+    }
     const byRole = action.byRole || role || 'Devaraj'
     const at = nowIso()
     const config = {

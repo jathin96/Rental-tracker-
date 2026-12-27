@@ -421,6 +421,7 @@ export default function App() {
   function startAdminEdit(jc) {
     setAdminEditing(true)
     setAdminForm({
+      status: jc.status || 'PENDING_ENTRY_APPROVAL',
       vehicleNumber: jc.gateEntry?.vehicleNumber || '',
       vehicleType: jc.gateEntry?.vehicleType || 'Tractor',
       vendorName: jc.gateEntry?.vendorName || '',
@@ -444,12 +445,24 @@ export default function App() {
       vendorPhone: jc.gateEntry?.vendorPhone || '',
       entryQuantity: jc.gateEntry?.entryQuantity ?? '',
       exitQuantity: jc.gateEntry?.exitQuantity ?? '',
+      items: (jc.gateEntry?.items || jc.preClose?.items || []).map((it) => ({ ...it })),
+      // photo replacements (optional)
+      entryPhoto: null,
+      exitPhoto: null,
+      xeroxPhoto: null,
     })
   }
 
   function saveAdminEdit(jc) {
     if (!adminForm) return
+    const items = (adminForm.items || []).map((it) => ({
+      ...it,
+      entryQuantity: it.entryQuantity === '' || it.entryQuantity === undefined ? 0 : Number(it.entryQuantity),
+      exitQuantity: it.exitQuantity === '' || it.exitQuantity === undefined ? 0 : Number(it.exitQuantity),
+    }))
+    const hasItems = items.length > 0
     const payload = {
+      status: adminForm.status || jc.status,
       gateEntry: {
         vehicleNumber: adminForm.vehicleNumber,
         vehicleType: adminForm.vehicleType,
@@ -464,17 +477,22 @@ export default function App() {
         vendorPhone: adminForm.vendorPhone || jc.gateEntry?.vendorPhone,
         entryQuantity: adminForm.entryQuantity === '' ? jc.gateEntry?.entryQuantity : Number(adminForm.entryQuantity),
         exitQuantity: adminForm.exitQuantity === '' ? jc.gateEntry?.exitQuantity : Number(adminForm.exitQuantity),
+        ...(hasItems ? { items } : {}),
+        ...(adminForm.entryPhoto ? { entryPhoto: adminForm.entryPhoto } : {}),
       },
       preClose: jc.preClose ? {
         outTime: adminForm.outTime ? new Date(adminForm.outTime).toISOString() : jc.preClose?.outTime,
         workDetails: adminForm.workDetails,
         workingHours: adminForm.workingHours,
         tripCountOverride: adminForm.tripCountOverride,
-      } : (adminForm.outTime || adminForm.workDetails || adminForm.workingHours ? {
+        ...(hasItems ? { items } : {}),
+        ...(adminForm.exitPhoto ? { exitPhoto: adminForm.exitPhoto } : {}),
+      } : (adminForm.outTime || adminForm.workDetails || adminForm.workingHours || adminForm.exitPhoto ? {
         outTime: adminForm.outTime ? new Date(adminForm.outTime).toISOString() : null,
         workDetails: adminForm.workDetails,
         workingHours: adminForm.workingHours,
         tripCountOverride: adminForm.tripCountOverride,
+        ...(adminForm.exitPhoto ? { exitPhoto: adminForm.exitPhoto } : {}),
       } : null),
       billing: jc.billing ? {
         billReceived: adminForm.billReceived,
@@ -482,6 +500,7 @@ export default function App() {
         billAmount: adminForm.billAmount,
         inwardChecked: adminForm.inwardChecked,
         inwardEntry: adminForm.inwardEntry,
+        ...(adminForm.xeroxPhoto ? { xeroxPhoto: adminForm.xeroxPhoto } : {}),
       } : jc.billing,
     }
     dispatch({ type: 'ADMIN_UPDATE_JOB_CARD', id: jc.id, byRole: role, payload, note: 'Job card edited by admin' })
@@ -791,6 +810,7 @@ export default function App() {
             <div>
               <p className="font-display text-lg font-semibold text-slate-900">GateFlow</p>
               <p className="text-xs text-slate-500">Vehicle Gate Entry • Job Card • Purchase Management</p>
+              <p className="text-[10px] font-semibold text-safety-600">v2 · Bill Verified &amp; Passed</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1243,6 +1263,17 @@ export default function App() {
                   <button onClick={() => saveAdminEdit(activeJC)} className="rounded-full bg-ink-950 px-5 py-2 text-sm font-semibold text-white hover:bg-ink-900">Save Changes</button>
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Field label="Status / Stage">
+                    <Select value={adminForm.status} onChange={(e) => setAdminForm({ ...adminForm, status: e.target.value })}>
+                      <option value="PENDING_ENTRY_APPROVAL">Pending Entry Approval</option>
+                      <option value="APPROVED_FOR_WORK">Approved for Work</option>
+                      <option value="PENDING_PRECLOSE_APPROVAL">Pending Pre-Close Approval</option>
+                      <option value="PENDING_BILLING">Pending Billing</option>
+                      <option value="PENDING_BILL_VERIFICATION">Pending Bill Verification</option>
+                      <option value="PENDING_FULL_CLOSE_APPROVAL">Pending Full Close</option>
+                      <option value="FULLY_CLOSED">Fully Closed</option>
+                    </Select>
+                  </Field>
                   <Field label="Vehicle/Item Number"><Input value={adminForm.vehicleNumber} onChange={(e) => setAdminForm({ ...adminForm, vehicleNumber: e.target.value.toUpperCase() })} /></Field>
                   <Field label="Vehicle Type"><Select value={adminForm.vehicleType} onChange={(e) => setAdminForm({ ...adminForm, vehicleType: e.target.value })}>{vehicleTypes.map((v) => <option key={v} value={v}>{v}</option>)}<option value="Scaffolding">Scaffolding</option></Select></Field>
                   <Field label="Vendor Name"><Input value={adminForm.vendorName} onChange={(e) => setAdminForm({ ...adminForm, vendorName: e.target.value })} /></Field>
@@ -1270,8 +1301,44 @@ export default function App() {
                       <Field label="Vendor Phone"><Input value={adminForm.vendorPhone} onChange={(e) => setAdminForm({ ...adminForm, vendorPhone: e.target.value })} /></Field>
                       <Field label="Entry Quantity (total)"><Input type="number" min="0" value={adminForm.entryQuantity} onChange={(e) => setAdminForm({ ...adminForm, entryQuantity: e.target.value })} /></Field>
                       <Field label="Exit Quantity (total)"><Input type="number" min="0" value={adminForm.exitQuantity} onChange={(e) => setAdminForm({ ...adminForm, exitQuantity: e.target.value })} /></Field>
+                      {(adminForm.items || []).length > 0 && (
+                        <div className="sm:col-span-2">
+                          <p className="mb-2 text-sm font-medium text-slate-800">Scaffolding Items (Entry / Exit Qty)</p>
+                          <div className="grid gap-2">
+                            {adminForm.items.map((it, idx) => (
+                              <div key={it.name || idx} className="grid grid-cols-[1fr_110px_110px] items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                                <span className="text-sm text-slate-800">{it.name}</span>
+                                <Input type="number" min="0" value={it.entryQuantity ?? ''} onChange={(e) => {
+                                  const next = [...adminForm.items]
+                                  next[idx] = { ...next[idx], entryQuantity: e.target.value }
+                                  setAdminForm({ ...adminForm, items: next })
+                                }} placeholder="Entry Qty" />
+                                <Input type="number" min="0" value={it.exitQuantity ?? ''} onChange={(e) => {
+                                  const next = [...adminForm.items]
+                                  next[idx] = { ...next[idx], exitQuantity: e.target.value }
+                                  setAdminForm({ ...adminForm, items: next })
+                                }} placeholder="Exit Qty" />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </>
                   )}
+                  <div className="sm:col-span-2">
+                    <p className="mb-2 text-sm font-medium text-slate-800">Replace Photos (optional)</p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => openCamera('Replace Entry Photo', (img) => setAdminForm((f) => ({ ...f, entryPhoto: img })))} className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+                        {adminForm.entryPhoto ? 'Entry Photo ✓ (change)' : 'Replace Entry Photo'}
+                      </button>
+                      <button type="button" onClick={() => openCamera('Replace Exit Photo', (img) => setAdminForm((f) => ({ ...f, exitPhoto: img })))} className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+                        {adminForm.exitPhoto ? 'Exit Photo ✓ (change)' : 'Replace Exit Photo'}
+                      </button>
+                      <button type="button" onClick={() => openCamera('Replace Bill Copy', (img) => setAdminForm((f) => ({ ...f, xeroxPhoto: img })))} className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50">
+                        {adminForm.xeroxPhoto ? 'Bill Copy ✓ (change)' : 'Replace Bill Copy'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

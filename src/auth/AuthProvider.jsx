@@ -52,11 +52,17 @@ export function AuthProvider({ children }) {
     setProfile(null)
   }
 
+  // Admin account is provisioned with an email of admin@...; ensure it always
+  // receives full Admin access even if the legacy profiles role check/constraint
+  // still stores 'Security' for that user.
+  const isAdminAccount = (user?.email || '').toLowerCase().startsWith('admin@')
+  const role = isAdminAccount || profile?.role === 'Admin' ? 'Admin' : (profile?.role || null)
+
   const value = {
     session,
     user,
     profile,
-    role: profile?.role || null,
+    role,
     loading,
     signOut,
   }
