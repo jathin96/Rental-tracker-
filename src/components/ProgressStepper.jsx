@@ -7,7 +7,8 @@ const steps = [
   { key: 3, label: 'Trips & Pre-Close', sub: 'Security' },
   { key: 4, label: 'Pre-Close Approved', sub: 'Devaraj' },
   { key: 5, label: 'Bill Upload', sub: 'Sharath' },
-  { key: 6, label: 'Fully Closed', sub: 'Devaraj' },
+  { key: 6, label: 'Bill Verified & Passed', sub: 'Devaraj' },
+  { key: 7, label: 'Fully Closed', sub: 'Devaraj' },
 ]
 
 function getStepIndex(status) {
@@ -20,10 +21,12 @@ function getStepIndex(status) {
       return 3
     case 'PENDING_BILLING':
       return 4
-    case 'PENDING_FULL_CLOSE_APPROVAL':
+    case 'PENDING_BILL_VERIFICATION':
       return 5
-    case 'FULLY_CLOSED':
+    case 'PENDING_FULL_CLOSE_APPROVAL':
       return 6
+    case 'FULLY_CLOSED':
+      return 7
     default:
       return 1
   }

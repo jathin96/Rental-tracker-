@@ -36,6 +36,7 @@ function StatusPill({ status }) {
     APPROVED_FOR_WORK: { label: 'Approved for Work', cls: 'bg-sky-100 text-sky-800' },
     PENDING_PRECLOSE_APPROVAL: { label: 'Pending Pre-Close Approval', cls: 'bg-violet-100 text-violet-800' },
     PENDING_BILLING: { label: 'Pending Billing', cls: 'bg-orange-100 text-orange-800' },
+    PENDING_BILL_VERIFICATION: { label: 'Pending Bill Verification', cls: 'bg-indigo-100 text-indigo-800' },
     PENDING_FULL_CLOSE_APPROVAL: { label: 'Pending Full Close', cls: 'bg-fuchsia-100 text-fuchsia-800' },
     FULLY_CLOSED: { label: 'Fully Closed', cls: 'bg-emerald-100 text-emerald-800' },
   }
@@ -537,6 +538,11 @@ export default function App() {
     setBillForm({ billReceived: 'Yes', invoiceNumber: '', billAmount: '', inwardChecked: false, inwardEntry: '' })
   }
 
+  function verifyBill(id) {
+    if (role !== 'Devaraj' && role !== 'Admin') return
+    dispatch({ type: 'VERIFY_BILL', id, byRole: role })
+  }
+
   function approveFullClose(id) {
     if (role !== 'Devaraj' && role !== 'Admin') return
     dispatch({ type: 'APPROVE_FULL_CLOSE', id, byRole: role })
@@ -694,7 +700,11 @@ export default function App() {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
 
-    const body = rows.map((jc, i) => {
+    const isBillVerified = (jc) => !!jc.approvals?.billVerifiedAt || (jc.status === 'FULLY_CLOSED' && !!jc.billing?.submittedAt) || jc.status === 'PENDING_FULL_CLOSE_APPROVAL'
+    const verifiedRows = rows.filter(isBillVerified)
+    const otherRows = rows.filter((jc) => !isBillVerified(jc))
+
+    const renderRows = (list) => list.map((jc, i) => {
       const isJcb = (jc.gateEntry?.vehicleType || '').toLowerCase() === 'jcb'
       const inTime = jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'
       const outTime = jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'
@@ -713,7 +723,26 @@ export default function App() {
         <td>${esc(outTime)}</td>
         <td style="text-align:center">${esc(workingHours)}</td>
       </tr>`
-    }).join('')
+    }).join('') || `<tr><td colspan="9" style="text-align:center;color:#666;">No records</td></tr>`
+
+    const section = (title, list) => `
+      <h2 style="margin:18px 0 8px;font-size:15px;">${esc(title)} (${list.length})</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Date</th>
+            <th>Vehicle Number</th>
+            <th>Vehicle Type</th>
+            <th>Vendor Name</th>
+            <th>No. of Trips</th>
+            <th>In Time</th>
+            <th>Out Time</th>
+            <th>JCB Working Hours</th>
+          </tr>
+        </thead>
+        <tbody>${renderRows(list)}</tbody>
+      </table>`
 
     const html = `<!doctype html>
 <html>
@@ -734,22 +763,8 @@ export default function App() {
 <body>
   <h1>Vehicle Entry Report (Approved by Devaraj)</h1>
   <p class="meta">Period (Entry Date): ${esc(reportFrom)} to ${esc(reportTo)} &nbsp;|&nbsp; Generated: ${esc(new Date().toLocaleString())}</p>
-  <table>
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Date</th>
-        <th>Vehicle Number</th>
-        <th>Vehicle Type</th>
-        <th>Vendor Name</th>
-        <th>No. of Trips</th>
-        <th>In Time</th>
-        <th>Out Time</th>
-        <th>JCB Working Hours</th>
-      </tr>
-    </thead>
-    <tbody>${body}</tbody>
-  </table>
+  ${section('Bill Verified and Passed', verifiedRows)}
+  ${section('Not Verified / Pending', otherRows)}
   <p class="foot">Total records: ${rows.length} &nbsp;|&nbsp; Note: JCB rows include In Time, Out Time and Working Hours.</p>
   <script>window.onload = function(){ window.print(); };</script>
 </body>
@@ -1601,11 +1616,55 @@ export default function App() {
                   </div>
                 )}
 
+                {((role === 'Devaraj' || role === 'Admin') && activeJC.status === 'PENDING_BILL_VERIFICATION') && (
+                  <div class="rounded-3xl border border-indigo-200 bg-indigo-50/80 p-6 shadow-card">
+                    <div class="flex items-center gap-2">
+                      <ShieldCheck class="h-5 w-5 text-indigo-700" />
+                      <p class="font-medium text-slate-900">Stage 6: Bill Verification</p>
+                    </div>
+                    <p class="mt-1 text-sm text-slate-600">Verify uploaded bill details before passing. Admin can edit details before verification.</p>
+                    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                      <Field label="Bill / Invoice Received">
+                        <Select value={billEditForm.billReceived} onChange={(e) => setBillEditForm({ ...billEditForm, billReceived: e.target.value })}>
+                          <option value="Yes">Yes</option>
+                          <option value="No">No</option>
+                        </Select>
+                      </Field>
+                      <Field label="Invoice Number">
+                        <Input value={billEditForm.invoiceNumber} onChange={(e) => setBillEditForm({ ...billEditForm, invoiceNumber: e.target.value })} placeholder="INV-XXXX" />
+                      </Field>
+                      <Field label="Bill Amount (₹)">
+                        <Input type="number" value={billEditForm.billAmount} onChange={(e) => setBillEditForm({ ...billEditForm, billAmount: e.target.value })} placeholder="0.00" />
+                      </Field>
+                      <Field label="Inward Book Entry/Page No.">
+                        <Input value={billEditForm.inwardEntry} onChange={(e) => setBillEditForm({ ...billEditForm, inwardEntry: e.target.value })} placeholder="IB-XX / Page 12" />
+                      </Field>
+                    </div>
+                    <label class="mt-4 flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+                      <input type="checkbox" checked={billEditForm.inwardChecked} onChange={(e) => setBillEditForm({ ...billEditForm, inwardChecked: e.target.checked })} class="mt-1 h-4 w-4 rounded border-slate-300 text-safety-500 focus:ring-safety-400" />
+                      <div>
+                        <p class="text-sm font-medium text-slate-900">Cross-Checked (C/S) with Inward Book</p>
+                        <p class="text-xs text-slate-500">Mandatory</p>
+                      </div>
+                    </label>
+                    <div class="mt-4 flex flex-wrap gap-2">
+                      <button onClick={() => updateBillAsDevaraj(activeJC)} class="flex items-center gap-2 rounded-full bg-amber-500 px-5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-400">
+                        <FileText class="h-4 w-4" />
+                        Update Bill Details
+                      </button>
+                      <button onClick={() => verifyBill(activeJC.id)} class="flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-400">
+                        <CheckCircle2 class="h-4 w-4" />
+                        Bill Verified and Passed
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {((role === 'Devaraj' || role === 'Admin') && activeJC.status === 'PENDING_FULL_CLOSE_APPROVAL') && (
                   <div class="rounded-3xl border border-fuchsia-200 bg-fuchsia-50/80 p-6 shadow-card">
                     <div class="flex items-center gap-2">
                       <UserCog class="h-5 w-5 text-fuchsia-700" />
-                      <p class="font-medium text-slate-900">Stage 6: Full Closure Approval</p>
+                      <p class="font-medium text-slate-900">Stage 7: Full Closure Approval</p>
                     </div>
                     <p class="mt-1 text-sm text-slate-600">Review bill, inward book, xerox copy and trip photos before final closure. You can edit bill details below.</p>
                     <div class="mt-4 grid gap-4 sm:grid-cols-2">

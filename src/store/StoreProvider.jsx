@@ -14,6 +14,7 @@ const STATUS = {
   APPROVED_FOR_WORK: 'APPROVED_FOR_WORK',
   PENDING_PRECLOSE_APPROVAL: 'PENDING_PRECLOSE_APPROVAL',
   PENDING_BILLING: 'PENDING_BILLING',
+  PENDING_BILL_VERIFICATION: 'PENDING_BILL_VERIFICATION',
   PENDING_FULL_CLOSE_APPROVAL: 'PENDING_FULL_CLOSE_APPROVAL',
   FULLY_CLOSED: 'FULLY_CLOSED',
 }
@@ -218,6 +219,12 @@ export function StoreProvider({ children }) {
         note: action.reason || 'Rejected',
         approvals: { preCloseRejectedAt: at, preCloseRejectedBy: byRole, preCloseRejectReason: action.reason || 'Rejected' },
       },
+      VERIFY_BILL: {
+        status: STATUS.PENDING_FULL_CLOSE_APPROVAL,
+        auditAction: 'BILL_VERIFIED_PASSED',
+        note: 'Bill verified and passed',
+        approvals: { billVerifiedAt: at, billVerifiedBy: byRole },
+      },
       APPROVE_FULL_CLOSE: {
         status: STATUS.FULLY_CLOSED,
         auditAction: 'FULLY_CLOSED',
@@ -389,7 +396,7 @@ export function StoreProvider({ children }) {
         if (action.type === 'SUBMIT_BILLING') {
           const jc = state.jobCards.find((j) => j.id === action.id)
           if (!jc) return
-          const updated = { ...jc, status: STATUS.PENDING_FULL_CLOSE_APPROVAL, updatedAt: nowIso(), billing: { billReceived: action.payload.billReceived, invoiceNumber: action.payload.invoiceNumber, billAmount: action.payload.billAmount, inwardChecked: action.payload.inwardChecked, inwardEntry: action.payload.inwardEntry, xeroxPhoto: action.payload.xeroxPhoto, submittedAt: nowIso(), submittedBy: action.byRole || role || 'Sharath' }, audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Sharath', action: 'BILL_SUBMITTED', note: 'Bill submitted' }] }
+          const updated = { ...jc, status: STATUS.PENDING_BILL_VERIFICATION, updatedAt: nowIso(), billing: { billReceived: action.payload.billReceived, invoiceNumber: action.payload.invoiceNumber, billAmount: action.payload.billAmount, inwardChecked: action.payload.inwardChecked, inwardEntry: action.payload.inwardEntry, xeroxPhoto: action.payload.xeroxPhoto, submittedAt: nowIso(), submittedBy: action.byRole || role || 'Sharath' }, audit: [...(jc.audit || []), { at: nowIso(), byRole: action.byRole || role || 'Sharath', action: 'BILL_SUBMITTED', note: 'Bill submitted' }] }
           await persistDataChange(updated)
           return
         }
@@ -471,7 +478,7 @@ export function StoreProvider({ children }) {
           await persistDataChange(updated)
           return
         }
-        if (action.type === 'APPROVE_FULL_CLOSE') {
+        if (action.type === 'VERIFY_BILL' || action.type === 'APPROVE_FULL_CLOSE') {
           await updateApprovalStatus(action)
           return
         }
