@@ -30,6 +30,11 @@ import {
   Pencil,
 } from 'lucide-react'
 
+function tripCountFor(jc) {
+  const v = jc?.preClose?.tripCountOverride
+  return v !== undefined && v !== '' && v !== null ? v : (jc?.trips || []).length
+}
+
 function StatusPill({ status }) {
   const map = {
     PENDING_ENTRY_APPROVAL: { label: 'Pending Entry Approval', cls: 'bg-amber-100 text-amber-800' },
@@ -405,6 +410,19 @@ export default function App() {
     setPreCloseForm({ workDetails: '', outTime: new Date().toISOString() })
   }
 
+  function savePreCloseDetails(jc) {
+    if (role !== 'Devaraj' && role !== 'Admin') return
+    dispatch({
+      type: 'UPDATE_PRE_CLOSE_DETAILS',
+      id: jc.id,
+      byRole: role,
+      payload: {
+        workingHours: preCloseEdit.workingHours,
+        tripCountOverride: preCloseEdit.tripCount,
+      },
+    })
+  }
+
   function approvePreClose(id) {
     if (role !== 'Devaraj' && role !== 'Admin') return
     dispatch({
@@ -728,9 +746,7 @@ export default function App() {
       const inTime = jc.gateEntry?.inTime ? formatTimestamp(jc.gateEntry.inTime) : '-'
       const outTime = jc.preClose?.outTime ? formatTimestamp(jc.preClose.outTime) : '-'
       const workingHours = isJcb ? (jc.preClose?.workingHours || calcWorkingHours(jc.gateEntry?.inTime, jc.preClose?.outTime)) : '-'
-      const tripCount = (jc.preClose?.tripCountOverride !== undefined && jc.preClose?.tripCountOverride !== '' && jc.preClose?.tripCountOverride !== null)
-        ? jc.preClose.tripCountOverride
-        : (jc.trips || []).length
+      const tripCount = tripCountFor(jc)
       return `<tr>
         <td>${i + 1}</td>
         <td>${esc(formatDateOnly(jc.gateEntry?.inTime))}</td>
@@ -915,7 +931,7 @@ export default function App() {
                     </span>
                     <span className="flex items-center gap-1.5">
                       <Hash className="h-4 w-4" />
-                      Trips: {(jc.trips || []).length}
+                      Trips: {tripCountFor(jc)}
                     </span>
                   </div>
                 </button>
@@ -1126,7 +1142,7 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500">
                       <span className="flex items-center gap-1.5"><Clock className="h-4 w-4" />IN: {formatTimestamp(jc.gateEntry?.inTime)}</span>
                       <span className="flex items-center gap-1.5"><MapPin className="h-4 w-4" />{jc.gateEntry?.location}</span>
-                      <span className="flex items-center gap-1.5"><Hash className="h-4 w-4" />Trips: {(jc.trips || []).length}</span>
+                      <span className="flex items-center gap-1.5"><Hash className="h-4 w-4" />Trips: {tripCountFor(jc)}</span>
                     </div>
                   </button>
                 ))}
@@ -1584,7 +1600,7 @@ export default function App() {
                       <UserCog class="h-5 w-5 text-violet-700" />
                       <p class="font-medium text-slate-900">Stage 4: Pre-Close Approval</p>
                     </div>
-                    <p class="mt-1 text-sm text-slate-600">Inspect trips, photos, exit time and totals before approving. You can edit JCB working hours / trip count before approval.</p>
+                    <p class="mt-1 text-sm text-slate-600">Inspect trips, photos, exit time and totals before approving. You can edit JCB working hours and number of trips before approval.</p>
 
                     <div class="mt-4 grid gap-4 sm:grid-cols-2">
                       <div class="rounded-2xl bg-white/80 p-4 ring-1 ring-violet-100">
@@ -1596,15 +1612,12 @@ export default function App() {
                         <p class="text-sm font-medium text-slate-900">{formatTimestamp(activeJC.preClose?.outTime)}</p>
                       </div>
 
-                      {(activeJC.gateEntry?.vehicleType || '').toLowerCase() === 'jcb' ? (
-                        <Field label="JCB Working Hours (editable)">
-                          <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
-                        </Field>
-                      ) : (
-                        <Field label="No. of Trips (editable)">
-                          <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
-                        </Field>
-                      )}
+                      <Field label="No. of Trips (editable)">
+                        <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
+                      </Field>
+                      <Field label="JCB Working Hours (editable)">
+                        <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                      </Field>
                     </div>
 
                     <div class="mt-4 flex flex-wrap gap-2">
@@ -1847,7 +1860,33 @@ export default function App() {
                           <p class="text-sm text-slate-900">{activeJC.preClose.workDetails}</p>
                         </div>
                       )}
+                      <div>
+                        <p class="text-xs text-slate-500">No. of Trips</p>
+                        <p class="text-sm font-medium text-slate-900">
+                          {tripCountFor(activeJC)}
+                        </p>
+                      </div>
+                      <div>
+                        <p class="text-xs text-slate-500">JCB Working Hours</p>
+                        <p class="text-sm font-medium text-slate-900">{activeJC.preClose.workingHours || '-'}</p>
+                      </div>
                     </div>
+                    {(role === 'Devaraj' || role === 'Admin') && (
+                      <div class="mt-4 rounded-2xl border border-violet-100 bg-violet-50/60 p-4">
+                        <p class="text-sm font-medium text-slate-900">Edit Trips &amp; JCB Working Hours</p>
+                        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                          <Field label="No. of Trips">
+                            <Input type="number" min="0" value={preCloseEdit.tripCount} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, tripCount: e.target.value })} placeholder="0" />
+                          </Field>
+                          <Field label="JCB Working Hours">
+                            <Input value={preCloseEdit.workingHours} onChange={(e) => setPreCloseEdit({ ...preCloseEdit, workingHours: e.target.value })} placeholder="e.g. 5h 30m" />
+                          </Field>
+                        </div>
+                        <button type="button" onClick={() => savePreCloseDetails(activeJC)} class="mt-3 flex items-center gap-2 rounded-full bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500">
+                          <CheckCircle2 class="h-4 w-4" /> Save Trips &amp; Working Hours
+                        </button>
+                      </div>
+                    )}
                     {activeJC.preClose.exitPhoto && (
                       <div class="mt-4 overflow-hidden rounded-2xl">
                         <img src={activeJC.preClose.exitPhoto.dataUrl} alt="Exit" class="h-56 w-full object-cover" />
